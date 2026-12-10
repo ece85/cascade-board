@@ -1,0 +1,205 @@
+import { useState } from 'react'
+import { TimeChart } from './Charts'
+import { METRICS, RANGES, fmtNum, fmtWhen, matchesQuery } from './format'
+
+function ChartBlock({ title, children }) {
+  return (
+    <section className="chart-card">
+      <h4>{title}</h4>
+      {children}
+    </section>
+  )
+}
+
+function StationPlot({ station, row, metrics, range, onRemove }) {
+  const ready = row && row.hours === range.hours
+  if (!ready) {
+    return (
+      <article className="panel" data-testid="plot-panel" data-station={station?.id || row?.id}>
+        <header>
+          <h3>{station?.name || 'Loading station…'}</h3>
+        </header>
+        <p className="chart-empty">Fetching live observations.</p>
+      </article>
+    )
+  }
+  if (row.error) {
+    return (
+      <article className="panel" data-testid="plot-panel" data-station={row.id}>
+        <header>
+          <h3>{row.name || station?.name || row.id}</h3>
+          <button type="button" onClick={() => onRemove(row.id)}>
+            Remove
+          </button>
+        </header>
+        <p className="warn">{row.error}</p>
+      </article>
+    )
+  }
+  const points = row.points || []
+  return (
+    <article className="panel" data-testid="plot-panel" data-station={row.id}>
+      <header>
+        <div>
+          <h3>{row.name}</h3>
+          <p className="panel-meta">
+            <span className={`badge ${row.source}`}>{row.source}</span>
+            {row.elevationFt != null && <span>{fmtNum(row.elevationFt, 0)} ft</span>}
+            {row.state && <span>{row.state}</span>}
+            {row.archived && <span className="badge archive">archived</span>}
+            <span>as of {fmtWhen(points.at(-1)?.t)}</span>
+            {row.stale && <span>cached</span>}
+          </p>
+        </div>
+        <button type="button" onClick={() => onRemove(row.id)}>
+          Remove
+        </button>
+      </header>
+      {row.notes?.map((note) => (
+        <p key={note} className="note">
+          {note}
+        </p>
+      ))}
+      <div className="chart-grid">
+        {metrics.includes('newsnow') && (
+          <ChartBlock title="New snow per hour">
+            <TimeChart
+              points={points}
+              range={range.id}
+              kind="bar"
+              yLabel="inches"
+              min={0}
+              series={[{ key: 'newSnowIn', estKey: 'newSnowEst', color: '#d5e38a', estColor: '#e0a45a', label: 'New snow' }]}
+            />
+          </ChartBlock>
+        )}
+        {metrics.includes('depth') && (
+          <ChartBlock title="Snow depth">
+            <TimeChart points={points} range={range.id} yLabel="inches" series={[{ key: 'depthIn', color: '#8fd4ef', label: 'Depth' }]} />
+          </ChartBlock>
+        )}
+        {metrics.includes('precip') && (
+          <ChartBlock title="Precipitation, running total in this window">
+            <TimeChart
+              points={points}
+              range={range.id}
+              yLabel="inches"
+              min={0}
+              series={[{ key: 'precipCumIn', color: '#8eb0f2', label: 'Precip' }]}
+            />
+          </ChartBlock>
+        )}
+        {metrics.includes('temp') && (
+          <ChartBlock title="Temperature">
+            <TimeChart points={points} range={range.id} yLabel="°F" series={[{ key: 'tempF', color: '#f0a090', label: 'Temp' }]} />
+          </ChartBlock>
+        )}
+        {metrics.includes('wind') && (
+          <ChartBlock title="Wind speed and gust">
+            <TimeChart
+              points={points}
+              range={range.id}
+              yLabel="mph"
+              min={0}
+              series={[
+                { key: 'windMph', color: '#c4b5fd', label: 'Speed' },
+                { key: 'gustMph', color: '#f3b4d0', label: 'Gust', dash: true },
+              ]}
+            />
+          </ChartBlock>
+        )}
+        {metrics.includes('dir') && (
+          <ChartBlock title="Wind direction">
+            <TimeChart
+              points={points}
+              range={range.id}
+              kind="dot"
+              yLabel="degrees"
+              min={0}
+              max={360}
+              ticks={[0, 90, 180, 270, 360]}
+              tickFormat={(value) => ({ 0: 'N', 90: 'E', 180: 'S', 270: 'W', 360: 'N' })[value] || String(value)}
+              series={[{ key: 'windDir', color: '#f3d48a', label: 'Direction' }]}
+            />
+          </ChartBlock>
+        )}
+        {metrics.includes('swe') && (
+          <ChartBlock title="Snow water equivalent">
+            {row.source === 'snotel' ? (
+              <TimeChart points={points} range={range.id} yLabel="inches" series={[{ key: 'sweIn', color: '#8ed7b0', label: 'SWE' }]} />
+            ) : (
+              <p className="chart-empty">SWE is reported by SNOTEL. This NWAC station does not have it.</p>
+            )}
+          </ChartBlock>
+        )}
+      </div>
+    </article>
+  )
+}
+
+export default function PlotsView({ stations, selected, seriesById, metrics, range, onToggle, onRange, onMetrics, limitMsg }) {
+  const [query, setQuery] = useState('')
+  const list = stations.filter((station) => matchesQuery(station, query))
+  const rangeMeta = RANGES.find((item) => item.id === range) || RANGES[2]
+  const byId = new Map(stations.map((station) => [station.id, station]))
+
+  return (
+    <div className="plots" data-testid="plots-view">
+      <aside>
+        <label className="field">
+          <span>Stations</span>
+          <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search the catalog" />
+        </label>
+        <p className="aside-count">
+          {selected.length}/8 on the plots. {list.length} shown.
+        </p>
+        {limitMsg && <p className="note">{limitMsg}</p>}
+        <ul className="station-list">
+          {list.map((station) => (
+            <li key={station.id}>
+              <label>
+                <input type="checkbox" checked={selected.includes(station.id)} onChange={() => onToggle(station.id)} />
+                <span>
+                  <strong>{station.name}</strong>
+                  <small>
+                    {station.source} · {station.elevationFt == null ? '—' : `${fmtNum(station.elevationFt, 0)} ft`}
+                    {station.archived ? ' · archived' : ''}
+                  </small>
+                </span>
+              </label>
+            </li>
+          ))}
+        </ul>
+      </aside>
+      <div className="plot-column">
+        <div className="plot-toolbar">
+          <div className="segmented" role="group" aria-label="Time range">
+            {RANGES.map((item) => (
+              <button key={item.id} type="button" aria-pressed={item.id === range} onClick={() => onRange(item.id)}>
+                {item.label}
+              </button>
+            ))}
+          </div>
+          <div className="metric-row">
+            {METRICS.map((metric) => (
+              <button key={metric.id} type="button" aria-pressed={metrics.includes(metric.id)} onClick={() => onMetrics(metric.id)}>
+                {metric.label}
+              </button>
+            ))}
+          </div>
+        </div>
+        {!selected.length && <p className="chart-empty">Select stations from the list or the map.</p>}
+        {selected.map((id) => (
+          <StationPlot
+            key={id}
+            station={byId.get(id)}
+            row={seriesById[id]}
+            metrics={metrics}
+            range={rangeMeta}
+            onRemove={onToggle}
+          />
+        ))}
+      </div>
+    </div>
+  )
+}

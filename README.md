@@ -1,2 +1,52 @@
-# cascade-board
-one stop shop for ski conditions
+# Cascade Board
+
+A live mountain weather dashboard for a skier in the Pacific Northwest. It maps Northwest Avalanche Center stations and USDA NRCS SNOTEL stations in Washington and Oregon, and plots the observations those networks actually report.
+
+## Run
+
+```bash
+npm install
+npm test
+npm run build
+npm start
+```
+
+Open http://127.0.0.1:8787
+
+For frontend hot reload, run `npm run dev` and open http://127.0.0.1:5173. The API still listens on port 8787.
+
+## What you can do
+
+- **Map.** Pan and zoom a slippy map. The default basemap is OpenTopoMap. USGS topo, OpenStreetMap streets, and Esri satellite imagery are in the basemap menu. Pins sit on the station coordinates and are colored by 7-day new snow, 24-hour new snow, or current snow depth. Click a pin to add or remove it from the plots. Filter by All, NWAC, or SNOTEL. The table under the map sorts by any column.
+- **Plots.** One panel per selected station (up to eight). Metrics: new snow per hour, snow depth, precipitation running total, temperature, wind speed and gust, wind direction, and SWE. Ranges: 24 hours, 3 days, 7 days, 14 days. Units are inches, °F, and mph.
+- **Memory.** The view, source filter, range, metrics, station selection, map stat, and basemap are stored in the URL and in `localStorage`.
+
+## Data
+
+Both upstreams allow browser CORS. The server still proxies them so it can retry, cache, and derive new snow once.
+
+- **NWAC** comes from `api.snowobs.com`. The public widget token is read at runtime from the JSON embedded in [nwac.us](https://nwac.us/). It is cached for 12 hours and refreshed if the API rejects it. Five-minute duplicate sensors are hidden. Mt. St. Helens and retired sites stay on the map and are marked archived.
+- **SNOTEL** comes from the NRCS AWDB REST API for active `*:WA:SNTL` and `*:OR:SNTL` stations. The station list is slow and individual hourly requests are fetched with a concurrency of 4 and retries. Results are cached on disk under `server/cache/` (gitignored).
+
+Freshness:
+
+- Station catalogs are cached for 6 hours.
+- Observations are treated as fresh for 15 minutes. A plot can show a cache up to 6 hours old while a refresh is in flight.
+- The header shows NWAC and SNOTEL progress. Refresh clears the fresh window and walks the catalogs again.
+- Map pins color in as each station finishes. NWAC usually fills in within a minute. The full SNOTEL pass takes longer because AWDB is slow and sometimes drops requests.
+
+## How new snow is derived
+
+NWAC does not publish a new-snow field.
+
+- When the 24-hour snow board is sane, each hour's new snow is the rise in that board. A reset (the board drops back toward zero) counts the new reading, not the drop.
+- Boards that are mostly negative, including Hood Meadows Base, are discarded. New snow then comes from rises in snow depth and is marked estimated (`~` on the map and amber bars on the plot).
+- One-hour spikes are dropped. A depth series that spends the week both near the ground and above 120 inches is rejected. Blewett Pass (NWAC station 48) is in that category; its board is still used when the board itself is valid.
+- SNOTEL has no snow board. New snow is the rise in `SNWD` and is always marked estimated. SWE is `WTEQ`. Precipitation on both networks is the running sum of hourly increments inside the selected window. SNOTEL increments come from the `PREC` accumulator, ignoring tiny negative noise.
+
+## Gaps
+
+- The first full SNOTEL coloring can take a long while. Failed stations stay gray until the next refresh.
+- AWDB times are converted with the `dataTimeZone` offset on the station record. Around daylight-saving changes that offset can be an hour off if NRCS is publishing standard time.
+- OpenTopoMap is a public volunteer tile service. If tiles fail, switch the basemap to USGS topo.
+- This is station weather, not an avalanche forecast.

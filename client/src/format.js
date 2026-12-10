@@ -1,0 +1,155 @@
+export const RANGES = [
+  { id: '24h', label: '24h', hours: 24 },
+  { id: '3d', label: '3d', hours: 72 },
+  { id: '7d', label: '7d', hours: 168 },
+  { id: '14d', label: '14d', hours: 336 },
+]
+
+export const METRICS = [
+  { id: 'newsnow', label: 'New snow' },
+  { id: 'depth', label: 'Snow depth' },
+  { id: 'precip', label: 'Precip' },
+  { id: 'temp', label: 'Temp' },
+  { id: 'wind', label: 'Wind' },
+  { id: 'dir', label: 'Wind dir' },
+  { id: 'swe', label: 'SWE' },
+]
+
+export const STATS = [
+  { id: 'snow7d', label: 'New snow, 7 days' },
+  { id: 'snow24', label: 'New snow, 24 hours' },
+  { id: 'depth', label: 'Snow depth' },
+]
+
+export const BASEMAPS = [
+  {
+    id: 'topo',
+    label: 'OpenTopoMap',
+    url: 'https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png',
+    subdomains: 'abc',
+    maxZoom: 17,
+    attribution: 'Map data © OpenStreetMap contributors, SRTM · Map style © OpenTopoMap (CC-BY-SA)',
+  },
+  {
+    id: 'usgs',
+    label: 'USGS topo',
+    url: 'https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/{z}/{y}/{x}',
+    subdomains: '',
+    maxZoom: 16,
+    attribution: 'USGS The National Map',
+  },
+  {
+    id: 'streets',
+    label: 'Streets',
+    url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+    subdomains: '',
+    maxZoom: 18,
+    attribution: '© OpenStreetMap contributors',
+  },
+  {
+    id: 'satellite',
+    label: 'Satellite',
+    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+    subdomains: '',
+    maxZoom: 18,
+    attribution: 'Tiles © Esri',
+  },
+]
+
+export function hoursFor(range) {
+  return RANGES.find((item) => item.id === range)?.hours || 168
+}
+
+export function fmtNum(value, digits = 1) {
+  if (value == null || Number.isNaN(Number(value))) return '—'
+  const text = Number(value).toFixed(digits)
+  return text.replace(/\.0$/, '')
+}
+
+export function fmtStat(value, estimated) {
+  const text = fmtNum(value, 1)
+  if (text === '—') return text
+  return estimated ? `~${text}` : text
+}
+
+export function fmtWhen(ms) {
+  if (!ms) return '—'
+  return new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/Los_Angeles',
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    timeZoneName: 'short',
+  }).format(new Date(ms))
+}
+
+export function fmtTick(ms, range) {
+  const base = { timeZone: 'America/Los_Angeles' }
+  if (range === '24h') return new Intl.DateTimeFormat('en-US', { ...base, hour: 'numeric' }).format(new Date(ms))
+  if (range === '3d') {
+    return new Intl.DateTimeFormat('en-US', { ...base, month: 'short', day: 'numeric', hour: 'numeric' }).format(new Date(ms))
+  }
+  return new Intl.DateTimeFormat('en-US', { ...base, month: 'short', day: 'numeric' }).format(new Date(ms))
+}
+
+export function statReading(stats, stat) {
+  if (!stats) return { value: null, estimated: false }
+  if (stat === 'snow24') return { value: stats.snow24 ?? null, estimated: Boolean(stats.snow24Est) }
+  if (stat === 'snow7d') return { value: stats.snow7d ?? null, estimated: Boolean(stats.snow7dEst) }
+  return { value: stats.depth ?? null, estimated: false }
+}
+
+export function colorFor(value, stat) {
+  if (value == null || Number.isNaN(Number(value))) return '#66788a'
+  const cap = stat === 'snow24' ? 16 : stat === 'snow7d' ? 40 : 90
+  const t = Math.max(0, Math.min(1, Number(value) / cap))
+  const stops = [
+    [0, [90, 112, 128]],
+    [0.18, [36, 132, 150]],
+    [0.42, [86, 176, 114]],
+    [0.7, [228, 186, 72]],
+    [1, [222, 98, 62]],
+  ]
+  let index = 0
+  while (index < stops.length - 2 && t > stops[index + 1][0]) index += 1
+  const [startT, start] = stops[index]
+  const [endT, end] = stops[index + 1]
+  const mix = endT === startT ? 0 : (t - startT) / (endT - startT)
+  const channels = start.map((channel, channelIndex) => Math.round(channel + (end[channelIndex] - channel) * mix))
+  return `rgb(${channels[0]}, ${channels[1]}, ${channels[2]})`
+}
+
+export function withDisplayCoords(stations) {
+  const groups = new Map()
+  for (const station of stations) {
+    const key = `${station.lat.toFixed(3)}|${station.lon.toFixed(3)}`
+    const list = groups.get(key)
+    if (list) list.push(station)
+    else groups.set(key, [station])
+  }
+  const placed = []
+  for (const list of groups.values()) {
+    list.sort((a, b) => (a.elevationFt || 0) - (b.elevationFt || 0) || a.name.localeCompare(b.name))
+    list.forEach((station, index) => {
+      if (list.length === 1) {
+        placed.push({ ...station, displayLat: station.lat, displayLon: station.lon })
+        return
+      }
+      const angle = -Math.PI / 2 + (index * 2 * Math.PI) / list.length
+      placed.push({
+        ...station,
+        displayLat: station.lat + 0.0034 * Math.sin(angle),
+        displayLon: station.lon + 0.0048 * Math.cos(angle),
+      })
+    })
+  }
+  return placed
+}
+
+export function matchesQuery(station, query) {
+  const text = query.trim().toLowerCase()
+  if (!text) return true
+  const hay = `${station.name} ${station.state || ''} ${station.source} ${station.county || ''} ${station.operator || ''}`.toLowerCase()
+  return text.split(/\s+/).every((part) => hay.includes(part))
+}

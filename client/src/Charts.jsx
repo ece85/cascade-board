@@ -1,0 +1,164 @@
+import { useEffect, useRef, useState } from 'react'
+import { fmtTick } from './format'
+
+function niceTicks(low, high, count = 4) {
+  const span = high - low
+  if (!(span > 0)) return [low]
+  const rough = span / count
+  const mag = 10 ** Math.floor(Math.log10(rough))
+  const error = rough / mag
+  const nice = error >= 7.5 ? 10 : error >= 3.5 ? 5 : error >= 1.5 ? 2 : 1
+  const step = nice * mag
+  const start = Math.ceil((low - step * 0.01) / step) * step
+  const ticks = []
+  for (let value = start; value <= high + step * 0.01; value += step) {
+    const rounded = Number(value.toFixed(6))
+    if (rounded >= low - step * 0.2 && rounded <= high + step * 0.05) ticks.push(rounded)
+  }
+  return ticks.length ? ticks : [low, high]
+}
+
+function formatTickValue(value) {
+  if (Math.abs(value) >= 100) return String(Math.round(value))
+  if (Math.abs(value) >= 10) return String(Math.round(value * 10) / 10).replace(/\.0$/, '')
+  return String(Math.round(value * 10) / 10).replace(/\.0$/, '')
+}
+
+export function TimeChart({ points, kind = 'line', series, yLabel, min, max, ticks, tickFormat, range }) {
+  const ref = useRef(null)
+  const [width, setWidth] = useState(640)
+
+  useEffect(() => {
+    const element = ref.current
+    if (!element) return undefined
+    const observer = new ResizeObserver(() => setWidth(Math.max(280, element.clientWidth || 640)))
+    observer.observe(element)
+    setWidth(Math.max(280, element.clientWidth || 640))
+    return () => observer.disconnect()
+  }, [])
+
+  const values = []
+  for (const point of points || []) {
+    for (const item of series) {
+      const value = point[item.key]
+      if (value != null && Number.isFinite(value)) values.push(value)
+    }
+  }
+
+  if (!points?.length || !values.length) {
+    return (
+      <div className="chart" ref={ref}>
+        <div className="chart-label">{yLabel}</div>
+        <p className="chart-empty">No data in this window.</p>
+      </div>
+    )
+  }
+
+  const height = 176
+  const pad = { l: 40, r: 12, t: 12, b: 26 }
+  const plotW = Math.max(20, width - pad.l - pad.r)
+  const plotH = height - pad.t - pad.b
+  let low = min != null ? min : Math.min(...values)
+  let high = max != null ? max : Math.max(...values)
+  if (min == null) low -= (high - low || 1) * 0.08
+  if (max == null) high += (Math.max(...values) - Math.min(...values) || 1) * 0.1
+  if (high <= low) high = low + 1
+
+  const t0 = points[0].t
+  const t1 = points[points.length - 1].t === points[0].t ? points[0].t + 3600000 : points[points.length - 1].t
+  const x = (t) => pad.l + ((t - t0) / (t1 - t0)) * plotW
+  const y = (value) => pad.t + ((high - value) / (high - low)) * plotH
+  const yTicks = ticks || niceTicks(low, high, 4)
+  const xCount = width < 520 ? 3 : 5
+  const xTicks = Array.from({ length: xCount }, (_, index) => t0 + ((t1 - t0) * index) / (xCount - 1))
+  const step = points.length > 1 ? (t1 - t0) / (points.length - 1) : 3600000
+  const barW = Math.max(1.4, Math.min(12, ((plotW * step) / (t1 - t0)) * 0.7))
+  const estimated = series.some((item) => item.estKey && points.some((point) => point[item.estKey] && point[item.key] != null))
+
+  const linePath = (key) => {
+    let path = ''
+    let drawing = false
+    for (const point of points) {
+      const value = point[key]
+      if (value == null || !Number.isFinite(value)) {
+        drawing = false
+        continue
+      }
+      path += `${drawing ? 'L' : 'M'}${x(point.t).toFixed(1)},${y(value).toFixed(1)}`
+      drawing = true
+    }
+    return path
+  }
+
+  return (
+    <div className="chart" ref={ref}>
+      <div className="chart-label">{yLabel}</div>
+      <svg viewBox={`0 0 ${width} ${height}`} width="100%" height={height} role="img" aria-label={yLabel}>
+        {yTicks.map((tick) => (
+          <g key={tick}>
+            <line x1={pad.l} x2={width - pad.r} y1={y(tick)} y2={y(tick)} className="grid" />
+            <text x={pad.l - 6} y={y(tick) + 3} textAnchor="end" className="tick">
+              {tickFormat ? tickFormat(tick) : formatTickValue(tick)}
+            </text>
+          </g>
+        ))}
+        {kind === 'bar' &&
+          points.map((point) => {
+            const item = series[0]
+            const value = point[item.key]
+            if (value == null) return null
+            const baseline = y(min ?? 0)
+            const top = y(value)
+            const est = item.estKey && point[item.estKey]
+            return (
+              <rect
+                key={point.t}
+                x={x(point.t) - barW / 2}
+                y={Math.min(top, baseline)}
+                width={barW}
+                height={Math.max(0, Math.abs(baseline - top))}
+                fill={est ? item.estColor : item.color}
+                rx="1"
+              />
+            )
+          })}
+        {kind === 'line' &&
+          series.map((item) => (
+            <path
+              key={item.key}
+              d={linePath(item.key)}
+              fill="none"
+              stroke={item.color}
+              strokeWidth="1.7"
+              strokeDasharray={item.dash ? '4 3' : undefined}
+            />
+          ))}
+        {kind === 'dot' &&
+          points.map((point) => {
+            const value = point[series[0].key]
+            if (value == null) return null
+            return <circle key={point.t} cx={x(point.t)} cy={y(value)} r="2.3" fill={series[0].color} />
+          })}
+        {xTicks.map((tick) => (
+          <text key={tick} x={x(tick)} y={height - 6} textAnchor="middle" className="tick">
+            {fmtTick(tick, range)}
+          </text>
+        ))}
+      </svg>
+      <div className="chart-legend">
+        {series.map((item) => (
+          <span key={item.key}>
+            <i style={{ background: item.color }} />
+            {item.label}
+          </span>
+        ))}
+        {estimated && (
+          <span>
+            <i style={{ background: series[0].estColor }} />
+            est.
+          </span>
+        )}
+      </div>
+    </div>
+  )
+}

@@ -1,0 +1,8 @@
+node_modules
+dist
+server/cache
+.DS_Store
+*.log
+playwright-report
+test-results
+artifacts

@@ -1,0 +1,185 @@
+import { useEffect, useMemo, useState } from 'react'
+import { CircleMarker, MapContainer, Popup, ScaleControl, TileLayer, Tooltip, useMap, ZoomControl } from 'react-leaflet'
+import { BASEMAPS, STATS, colorFor, fmtNum, fmtStat, fmtWhen, statReading, withDisplayCoords } from './format'
+
+function ResizeMap({ active }) {
+  const map = useMap()
+  useEffect(() => {
+    if (!active) return undefined
+    const timer = setTimeout(() => map.invalidateSize(), 60)
+    return () => clearTimeout(timer)
+  }, [active, map])
+  return null
+}
+
+function FlyTo({ target }) {
+  const map = useMap()
+  useEffect(() => {
+    if (!target) return
+    map.flyTo([target.lat, target.lon], Math.max(map.getZoom(), 10), { duration: 0.7 })
+  }, [map, target])
+  return null
+}
+
+function StationLayer({ stations, summary, stat, selected, onToggle, zoomLabels }) {
+  const map = useMap()
+  const [zoom, setZoom] = useState(map.getZoom())
+  const [bounds, setBounds] = useState(map.getBounds())
+  useEffect(() => {
+    const update = () => {
+      setZoom(map.getZoom())
+      setBounds(map.getBounds())
+    }
+    map.on('moveend zoomend', update)
+    return () => {
+      map.off('moveend zoomend', update)
+    }
+  }, [map])
+
+  const visible = stations.filter((station) => bounds.pad(0.2).contains([station.displayLat, station.displayLon]))
+  const ordered = [...visible.filter((station) => !selected.has(station.id)), ...visible.filter((station) => selected.has(station.id))]
+
+  return ordered.map((station) => {
+    const reading = statReading(summary?.byId?.[station.id], stat)
+    const label = fmtStat(reading.value, reading.estimated)
+    const chosen = selected.has(station.id)
+    return (
+      <CircleMarker
+        key={station.id}
+        center={[station.displayLat, station.displayLon]}
+        radius={chosen ? 8 : zoom >= 8 ? 6.5 : 5}
+        pathOptions={{
+          color: chosen ? '#f4e7c5' : '#10161c',
+          weight: chosen ? 2.5 : 1,
+          fillColor: colorFor(reading.value, stat),
+          fillOpacity: 0.94,
+        }}
+      >
+        <Tooltip>
+          <strong>{station.name}</strong>
+          <div>
+            {STATS.find((item) => item.id === stat)?.label}: {label}
+            {reading.value != null ? ' in' : ''}
+          </div>
+        </Tooltip>
+        {zoomLabels && zoom >= 9 && label !== '—' && (
+          <Tooltip permanent direction="right" offset={[8, 0]} className="pin-label">
+            {label}
+          </Tooltip>
+        )}
+        <Popup>
+          <div className="popup">
+            <strong>{station.name}</strong>
+            <div className="popup-meta">
+              <span className={`badge ${station.source}`}>{station.source}</span>
+              {station.elevationFt != null && <span>{fmtNum(station.elevationFt, 0)} ft</span>}
+              {station.state && <span>{station.state}</span>}
+              {station.archived && <span className="badge archive">archived</span>}
+            </div>
+            <dl>
+              <div>
+                <dt>Depth</dt>
+                <dd>{fmtStat(summary?.byId?.[station.id]?.depth, false)} in</dd>
+              </div>
+              <div>
+                <dt>New 24h</dt>
+                <dd>{fmtStat(summary?.byId?.[station.id]?.snow24, summary?.byId?.[station.id]?.snow24Est)} in</dd>
+              </div>
+              <div>
+                <dt>New 7d</dt>
+                <dd>{fmtStat(summary?.byId?.[station.id]?.snow7d, summary?.byId?.[station.id]?.snow7dEst)} in</dd>
+              </div>
+              <div>
+                <dt>Temp</dt>
+                <dd>{summary?.byId?.[station.id]?.temp == null ? '—' : `${fmtNum(summary.byId[station.id].temp, 0)}°F`}</dd>
+              </div>
+              <div>
+                <dt>Wind</dt>
+                <dd>
+                  {summary?.byId?.[station.id]?.wind == null
+                    ? '—'
+                    : `${fmtNum(summary.byId[station.id].wind, 0)} mph${
+                        summary.byId[station.id].gust != null ? ` g ${fmtNum(summary.byId[station.id].gust, 0)}` : ''
+                      }`}
+                </dd>
+              </div>
+            </dl>
+            <p className="popup-time">As of {fmtWhen(summary?.byId?.[station.id]?.observedAt)}</p>
+            {(summary?.byId?.[station.id]?.notes || []).slice(0, 2).map((note) => (
+              <p key={note} className="popup-note">
+                {note}
+              </p>
+            ))}
+            <button type="button" onClick={() => onToggle(station.id)}>
+              {chosen ? 'Remove from plots' : 'Add to plots'}
+            </button>
+          </div>
+        </Popup>
+      </CircleMarker>
+    )
+  })
+}
+
+export default function MapView({ active, stations, summary, stat, basemap, selected, onToggle, onStat, onBasemap, search, onSearch, flyTarget }) {
+  const placed = useMemo(() => withDisplayCoords(stations), [stations])
+  const layer = BASEMAPS.find((item) => item.id === basemap) || BASEMAPS[0]
+  const cap = stat === 'snow24' ? 16 : stat === 'snow7d' ? 40 : 90
+
+  return (
+    <div className="map-wrap" data-testid="map-view" data-stations={stations.length}>
+      <MapContainer center={[46.85, -121.7]} zoom={7} minZoom={5} maxZoom={16} zoomControl={false} className="map">
+        <TileLayer
+          key={layer.id}
+          url={layer.url}
+          subdomains={layer.subdomains || undefined}
+          attribution={layer.attribution}
+          maxZoom={layer.maxZoom}
+        />
+        <ZoomControl position="bottomright" />
+        <ScaleControl position="bottomleft" imperial metric={false} />
+        <ResizeMap active={active} />
+        <FlyTo target={flyTarget} />
+        <StationLayer
+          stations={placed}
+          summary={summary}
+          stat={stat}
+          selected={selected}
+          onToggle={onToggle}
+          zoomLabels
+        />
+      </MapContainer>
+      <div className="overlay">
+        <label className="field">
+          <span>Color pins by</span>
+          <select value={stat} onChange={(event) => onStat(event.target.value)}>
+            {STATS.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="field">
+          <span>Basemap</span>
+          <select value={basemap} onChange={(event) => onBasemap(event.target.value)}>
+            {BASEMAPS.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="field">
+          <span>Find a station</span>
+          <input value={search} onChange={(event) => onSearch(event.target.value)} placeholder="Paradise, Hood, Snoqualmie…" />
+        </label>
+        <div className="ramp" aria-hidden="true">
+          <span>0</span>
+          <i />
+          <span>{cap}+ in</span>
+        </div>
+        <p className="overlay-note">Gray pins have no reading for this stat. A tilde means new snow is estimated. Labels appear as you zoom in.</p>
+      </div>
+    </div>
+  )
+}

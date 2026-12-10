@@ -1,0 +1,228 @@
+import { useEffect, useMemo, useState } from 'react'
+import 'leaflet/dist/leaflet.css'
+import MapView from './MapView'
+import PlotsView from './PlotsView'
+import StationTable from './Table'
+import { hoursFor, matchesQuery } from './format'
+import { loadState, persistState } from './state'
+
+export default function App() {
+  const [state, setState] = useState(loadState)
+  const [nwac, setNwac] = useState([])
+  const [snotel, setSnotel] = useState([])
+  const [catalogError, setCatalogError] = useState(null)
+  const [summary, setSummary] = useState(null)
+  const [seriesById, setSeriesById] = useState({})
+  const [search, setSearch] = useState('')
+  const [tableOpen, setTableOpen] = useState(true)
+  const [flyTarget, setFlyTarget] = useState(null)
+  const [limitMsg, setLimitMsg] = useState('')
+
+  useEffect(() => {
+    persistState(state)
+  }, [state])
+
+  useEffect(() => {
+    let stop = false
+    function load(source, setter) {
+      fetch(`/api/stations?source=${source}`)
+        .then((response) => response.json())
+        .then((data) => {
+          if (stop) return
+          if (data.error && !(data.stations || []).length) setCatalogError(data.error)
+          else setter(data.stations || [])
+        })
+        .catch((error) => {
+          if (!stop) setCatalogError(error.message)
+        })
+    }
+    load('nwac', setNwac)
+    load('snotel', setSnotel)
+    return () => {
+      stop = true
+    }
+  }, [])
+
+  useEffect(() => {
+    let stop = false
+    let timer
+    async function tick() {
+      try {
+        const response = await fetch('/api/summary')
+        const data = await response.json()
+        if (!stop) setSummary(data)
+        const nwacDone = data.nwac?.total > 0 && data.nwac.done >= data.nwac.total
+        const snotelDone = data.snotel?.total > 0 && data.snotel.done >= data.snotel.total
+        timer = setTimeout(tick, nwacDone && snotelDone && !data.running ? 60000 : 3000)
+      } catch {
+        timer = setTimeout(tick, 5000)
+      }
+    }
+    tick()
+    return () => {
+      stop = true
+      clearTimeout(timer)
+    }
+  }, [])
+
+  const hours = hoursFor(state.range)
+  const selectedKey = state.selected.join('|')
+  useEffect(() => {
+    const controller = new AbortController()
+    let stop = false
+    for (const id of state.selected) {
+      fetch(`/api/series?ids=${encodeURIComponent(id)}&hours=${hours}`, { signal: controller.signal })
+        .then((response) => response.json())
+        .then((data) => {
+          if (stop) return
+          const row = data.stations?.[0]
+          if (row) setSeriesById((current) => ({ ...current, [id]: row }))
+        })
+        .catch((error) => {
+          if (error.name === 'AbortError' || stop) return
+          setSeriesById((current) => ({ ...current, [id]: { id, hours, error: error.message } }))
+        })
+    }
+    return () => {
+      stop = true
+      controller.abort()
+    }
+  }, [selectedKey, hours, state.selected])
+
+  const stations = useMemo(() => {
+    const all = [...nwac, ...snotel]
+    if (state.source === 'all') return all
+    return all.filter((station) => station.source === state.source)
+  }, [nwac, snotel, state.source])
+
+  const visibleStations = useMemo(
+    () => stations.filter((station) => matchesQuery(station, search)),
+    [stations, search],
+  )
+  const selectedSet = useMemo(() => new Set(state.selected), [selectedKey, state.selected])
+
+  function patch(partial) {
+    setState((current) => ({ ...current, ...partial }))
+  }
+
+  function toggle(id) {
+    const has = state.selected.includes(id)
+    if (!has && state.selected.length >= 8) {
+      setLimitMsg('Eight stations fit on the plots view. Remove one to add another.')
+      return
+    }
+    setLimitMsg('')
+    setState((current) => ({
+      ...current,
+      selected: has ? current.selected.filter((item) => item !== id) : [...current.selected, id],
+    }))
+  }
+
+  function toggleMetric(id) {
+    setState((current) => {
+      const has = current.metrics.includes(id)
+      const metrics = has ? current.metrics.filter((item) => item !== id) : [...current.metrics, id]
+      return { ...current, metrics: metrics.length ? metrics : current.metrics }
+    })
+  }
+
+  return (
+    <div className="app">
+      <header className="top">
+        <div className="brand">
+          <h1>Cascade Board</h1>
+          <p>Live mountain weather for the Northwest</p>
+        </div>
+        <div className="segmented" role="group" aria-label="View">
+          <button type="button" aria-pressed={state.view === 'map'} onClick={() => patch({ view: 'map' })}>
+            Map
+          </button>
+          <button type="button" aria-pressed={state.view === 'plots'} onClick={() => patch({ view: 'plots' })}>
+            Plots ({state.selected.length})
+          </button>
+        </div>
+        <div className="segmented" role="group" aria-label="Source">
+          {['all', 'nwac', 'snotel'].map((source) => (
+            <button key={source} type="button" aria-pressed={state.source === source} onClick={() => patch({ source })}>
+              {source === 'all' ? 'All' : source === 'nwac' ? 'NWAC' : 'SNOTEL'}
+            </button>
+          ))}
+        </div>
+        <div className="status">
+          <span>
+            {nwac.length} NWAC · {snotel.length || '…'} SNOTEL
+          </span>
+          <span>{describe(summary)}</span>
+          {state.view === 'map' && (
+            <button type="button" onClick={() => setTableOpen((open) => !open)}>
+              {tableOpen ? 'Hide table' : 'Show table'}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              fetch('/api/refresh', { method: 'POST' }).catch(() => {})
+            }}
+          >
+            Refresh
+          </button>
+        </div>
+      </header>
+      {catalogError && <p className="banner">{catalogError}</p>}
+      {summary?.lastError && <p className="banner">{summary.lastError}</p>}
+      <main>
+        <div className={state.view === 'map' ? 'view map-layout' : 'view map-layout is-hidden'}>
+          <MapView
+            active={state.view === 'map'}
+            stations={visibleStations}
+            summary={summary}
+            stat={state.stat}
+            basemap={state.basemap}
+            selected={selectedSet}
+            onToggle={toggle}
+            onStat={(stat) => patch({ stat })}
+            onBasemap={(basemap) => patch({ basemap })}
+            search={search}
+            onSearch={setSearch}
+            flyTarget={flyTarget}
+          />
+          {tableOpen && (
+            <StationTable
+              stations={visibleStations}
+              summary={summary}
+              selected={selectedSet}
+              onToggle={toggle}
+              onFocus={(station) =>
+                setFlyTarget({ lat: station.lat, lon: station.lon, token: `${station.id}-${Date.now()}` })
+              }
+            />
+          )}
+        </div>
+        <div className={state.view === 'plots' ? 'view' : 'view is-hidden'}>
+          <PlotsView
+            stations={stations}
+            selected={state.selected}
+            seriesById={seriesById}
+            metrics={state.metrics}
+            range={state.range}
+            onToggle={toggle}
+            onRange={(range) => patch({ range })}
+            onMetrics={toggleMetric}
+            limitMsg={limitMsg}
+          />
+        </div>
+      </main>
+    </div>
+  )
+}
+
+function describe(summary) {
+  if (!summary) return 'Loading live data…'
+  const parts = []
+  if (summary.nwac?.total) parts.push(`NWAC ${summary.nwac.done}/${summary.nwac.total}`)
+  if (summary.snotel?.total) parts.push(`SNOTEL ${summary.snotel.done}/${summary.snotel.total}`)
+  if (!parts.length) return summary.running ? 'Starting live refresh…' : 'Waiting for stations'
+  const errors = (summary.nwac?.errors || 0) + (summary.snotel?.errors || 0)
+  const base = summary.running ? `Loading · ${parts.join(' · ')}` : `Live · ${parts.join(' · ')}`
+  return errors ? `${base} · ${errors} failed` : base
+}
