@@ -34,7 +34,6 @@ export const BASEMAPS = [
     id: 'usgs',
     label: 'USGS topo',
     url: 'https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/{z}/{y}/{x}',
-    subdomains: '',
     maxZoom: 16,
     attribution: 'USGS The National Map',
   },
@@ -42,19 +41,38 @@ export const BASEMAPS = [
     id: 'streets',
     label: 'Streets',
     url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-    subdomains: '',
     maxZoom: 18,
     attribution: '© OpenStreetMap contributors',
+    // OSM's tile policy serves a blocked image when the request has no Referer.
+    referrerPolicy: 'origin',
   },
   {
     id: 'satellite',
     label: 'Satellite',
     url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-    subdomains: '',
     maxZoom: 18,
     attribution: 'Tiles © Esri',
   },
 ]
+
+export function basemapById(id) {
+  return BASEMAPS.find((item) => item.id === id) || BASEMAPS[0]
+}
+
+// Leaflet copies an explicit `subdomains: undefined` over the default `'abc'`,
+// then getTileUrl crashes reading `.length`. Only pass subdomains when the
+// template actually uses `{s}`.
+export function tileLayerProps(id) {
+  const layer = basemapById(id)
+  const props = {
+    url: layer.url,
+    attribution: layer.attribution,
+    maxZoom: layer.maxZoom,
+  }
+  if (typeof layer.subdomains === 'string' && layer.subdomains.length > 0) props.subdomains = layer.subdomains
+  if (typeof layer.referrerPolicy === 'string' && layer.referrerPolicy) props.referrerPolicy = layer.referrerPolicy
+  return props
+}
 
 export function hoursFor(range) {
   return RANGES.find((item) => item.id === range)?.hours || 168

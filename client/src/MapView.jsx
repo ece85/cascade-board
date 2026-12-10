@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { CircleMarker, MapContainer, Popup, ScaleControl, TileLayer, Tooltip, useMap, ZoomControl } from 'react-leaflet'
-import { BASEMAPS, STATS, colorFor, fmtNum, fmtStat, fmtWhen, statReading, withDisplayCoords } from './format'
+import { BASEMAPS, STATS, basemapById, colorFor, fmtNum, fmtStat, fmtWhen, statReading, tileLayerProps, withDisplayCoords } from './format'
 
 function ResizeMap({ active }) {
   const map = useMap()
@@ -122,19 +122,13 @@ function StationLayer({ stations, summary, stat, selected, onToggle, zoomLabels 
 
 export default function MapView({ active, stations, summary, stat, basemap, selected, onToggle, onStat, onBasemap, search, onSearch, flyTarget }) {
   const placed = useMemo(() => withDisplayCoords(stations), [stations])
-  const layer = BASEMAPS.find((item) => item.id === basemap) || BASEMAPS[0]
+  const layer = basemapById(basemap)
   const cap = stat === 'snow24' ? 16 : stat === 'snow7d' ? 40 : 90
 
   return (
-    <div className="map-wrap" data-testid="map-view" data-stations={stations.length}>
+    <div className="map-wrap" data-testid="map-view" data-stations={stations.length} data-basemap={layer.id}>
       <MapContainer center={[46.85, -121.7]} zoom={7} minZoom={5} maxZoom={16} zoomControl={false} className="map">
-        <TileLayer
-          key={layer.id}
-          url={layer.url}
-          subdomains={layer.subdomains || undefined}
-          attribution={layer.attribution}
-          maxZoom={layer.maxZoom}
-        />
+        <TileLayer key={layer.id} {...tileLayerProps(layer.id)} />
         <ZoomControl position="bottomright" />
         <ScaleControl position="bottomleft" imperial metric={false} />
         <ResizeMap active={active} />
@@ -161,7 +155,7 @@ export default function MapView({ active, stations, summary, stat, basemap, sele
         </label>
         <label className="field">
           <span>Basemap</span>
-          <select value={basemap} onChange={(event) => onBasemap(event.target.value)}>
+          <select aria-label="Basemap" value={basemap} onChange={(event) => onBasemap(event.target.value)}>
             {BASEMAPS.map((item) => (
               <option key={item.id} value={item.id}>
                 {item.label}

@@ -3,8 +3,8 @@ import { precipHoursFromCumulative, buildSeries } from './derive.js'
 import { fetchJson, fetchText } from './http.js'
 import { isArchivedName, isFiveMinuteName, num, stampUtc, toDir, toF, toInches, toMph } from './units.js'
 
-const TOKEN_TTL = 12 * 60 * 60 * 1000
-const LIST_TTL = 6 * 60 * 60 * 1000
+export const TOKEN_TTL = 12 * 60 * 60 * 1000
+export const LIST_TTL = 6 * 60 * 60 * 1000
 const PAGES = ['https://nwac.us/', 'https://nwac.us/weather/stations/mt-hood-meadows']
 const TOKEN_PATTERNS = [
   /token\\":\\"([a-f0-9]{32,64})\\"/,

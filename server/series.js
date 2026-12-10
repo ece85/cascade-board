@@ -2,7 +2,8 @@ import { readJson, seriesFile, writeJson } from './cache.js'
 import { fetchNwacSeries } from './nwac.js'
 import { fetchSnotelSeries } from './snotel.js'
 
-const FRESH_MS = 15 * 60 * 1000
+export const FRESH_MS = 15 * 60 * 1000
+export const STALE_MS = 6 * 60 * 60 * 1000
 const inflight = new Map()
 let minFetchedAt = 0
 
@@ -33,7 +34,7 @@ export function loadSeries(station, { acceptStale = false } = {}) {
     inflight.set(station.id, job)
   }
   const pending = inflight.get(station.id)
-  if (acceptStale && cached?.points && Date.now() - cached.fetchedAt < 6 * 60 * 60 * 1000) {
+  if (acceptStale && cached?.points && Date.now() - cached.fetchedAt < STALE_MS) {
     pending.catch(() => {})
     return Promise.resolve({ ...cached, stale: true })
   }

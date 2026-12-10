@@ -1,0 +1,75 @@
+# Cascade Board requirements
+
+Cascade Board is a public mountain-weather dashboard for a skier in the Pacific Northwest. These requirements are the behavior in the app, the README, and the reported basemap bug.
+
+## 1. Data sources
+
+1.1. Include every Northwest Avalanche Center weather station, loaded from the SnowObs API (`api.snowobs.com`).
+1.2. Include every active USDA NRCS SNOTEL station in Washington and Oregon (`*:WA:SNTL` and `*:OR:SNTL` from the AWDB REST API).
+1.3. Present both networks as one catalog. The user can show All, NWAC only, or SNOTEL only.
+1.4. Hide NWAC five-minute duplicate sensors. Keep Mt. St. Helens and retired sites on the map and mark them archived.
+1.5. NWAC does not publish a new-snow field. When the 24-hour snow board is sane, each hour's new snow is the rise in that board. A reset counts the new reading, not the drop.
+1.6. Discard snow boards that are mostly negative, including Hood Meadows Base. New snow then comes from rises in snow depth and is marked estimated.
+1.7. Drop one-hour spikes. Reject a depth series that spends the week both near the ground and above 120 inches. Blewett Pass (NWAC station 48) is in that category; its board is still used when the board itself is valid.
+1.8. SNOTEL has no snow board. New snow is the rise in `SNWD` and is always estimated. SWE is `WTEQ`.
+1.9. Precipitation on both networks is the running sum of hourly increments inside the selected window. SNOTEL increments come from the `PREC` accumulator, ignoring tiny negative noise.
+1.10. Convert AWDB timestamps with the station `dataTimeZone` offset. Around daylight-saving changes that offset can be an hour off if NRCS is publishing standard time.
+1.11. This is station weather, not an avalanche forecast.
+
+## 2. Map
+
+2.1. The map is a pannable, zoomable slippy map (zoom 5 through 16, opening on the Cascades) used to find stations and add them to the plots.
+2.2. Pins sit on station coordinates. Stations that share a coordinate are nudged apart so each pin stays clickable.
+2.3. The user chooses the pin stat: total new snow over the past 7 days (the default), new snow over the past 24 hours, or total snow depth at the station.
+2.4. Pins are colored on a scale for that stat. Gray means there is no reading. A tilde means the new-snow value is estimated. Value labels appear as the user zooms in.
+2.5. Clicking a pin adds or removes that station from the plots. The popup also shows depth, 24-hour new snow, 7-day new snow, temperature, wind, and the observation time.
+2.6. A search box filters the pins and the table by station name and related text.
+2.7. The table under the map lists the same stations and sorts by any column (name, source, elevation, depth, 24-hour snow, 7-day snow, temperature, wind, time). Choosing a row flies the map to that station. The table can be hidden.
+2.8. The header shows how many NWAC and SNOTEL stations are loaded and how far the live refresh has gotten. Pins color in as each station finishes.
+2.9. Zoom and scale controls stay available. Station markers and other overlays stay above the base tiles.
+
+## 3. Base maps
+
+3.1. The default base map is OpenTopoMap.
+3.2. The menu also offers USGS topo, OpenStreetMap streets, and Esri satellite imagery.
+3.3. Each provider has its own HTTPS tile template and a non-empty attribution. OpenTopoMap uses `{s}` with subdomains `abc`. USGS and Esri use `{z}/{y}/{x}`. Streets uses `{z}/{x}/{y}`.
+3.4. Choosing any base map swaps the tiles immediately. Exactly one base layer is ever shown.
+3.5. Switching back and forth, including back to OpenTopoMap, keeps working. The map center and zoom stay put.
+3.6. Providers that do not use `{s}` must not pass `subdomains` into Leaflet. An explicit empty or `undefined` subdomains option overwrites Leaflet's default and `getTileUrl` throws, which leaves a blank map.
+3.7. Street tiles are requested with `referrerPolicy: origin`, because the OpenStreetMap tile policy returns a blocked image when no Referer is sent.
+3.8. OpenTopoMap is a public volunteer service. If those tiles fail, the user can switch to USGS topo.
+3.9. The choice is stored in the URL query parameter `b` and in `localStorage` under `cascade-board-v1`, and it is restored on reload. A shared URL wins over localStorage. An unknown `b` falls back to OpenTopoMap.
+
+## 4. Plots
+
+4.1. The plots view shows one panel per user-selected station, up to eight. Adding a ninth asks the user to remove one first.
+4.2. The user turns metrics on and off. The metrics are new snow per hour, snow depth, precipitation running total, temperature, wind speed and gust, wind direction, and SWE.
+4.3. Ranges are 24 hours, 3 days, 7 days, and 14 days. Units are inches, °F, and mph.
+4.4. Estimated new snow is drawn differently from measured new snow. SWE is plotted for SNOTEL only; an NWAC panel says that station does not report it.
+4.5. The default metrics are new snow, depth, temperature, and wind. The default stations are a small NWAC and SNOTEL set in the Cascades.
+4.6. A station can also be added from the plots list. Search filters that list.
+
+## 5. State
+
+5.1. The view (map or plots), source filter, plot range, metrics, station selection, map stat, and basemap persist in the URL and in `localStorage`.
+5.2. When the URL contains any of those fields, the URL is the source of truth and omitted fields use the defaults. Otherwise the saved local state is used. Broken local storage is ignored.
+5.3. At most eight station ids are kept. Unknown metric ids are dropped. Unknown view, source, range, stat, or basemap values fall back to the defaults.
+5.4. There is no viewer account. Anyone with the link sees the same selection.
+
+## 6. Live data and caching
+
+6.1. The browser talks only to this app. The server proxies NWAC and SNOTEL so it can retry, cache, and derive new snow once.
+6.2. The NWAC widget token is scraped at runtime from the public pages on nwac.us. It is not a committed secret. It is cached for 12 hours and refreshed if SnowObs rejects it.
+6.3. Station catalogs are cached for 6 hours, in memory and on disk.
+6.4. Observations are fresh for 15 minutes. A plot may show a cache up to 6 hours old while a refresh is in flight, and that response is marked stale.
+6.5. NWAC series requests run with concurrency 8. SNOTEL series requests run with concurrency 4, because AWDB is slow and sometimes drops requests. Failed fetches are retried. A failed station stays gray until the next refresh.
+6.6. Disk cache lives in `server/cache/` and is gitignored. Refresh clears the fresh window and walks both catalogs again.
+6.7. The API exposes `GET /api/health`, `GET /api/stations`, `GET /api/summary`, `GET /api/series`, and `POST /api/refresh`. API responses are not stored by the browser. The built client is served from `dist`, with the index document for non-API routes.
+
+## 7. Hosting
+
+7.1. The app is public. There is no viewer sign-in.
+7.2. The process is `npm start` (`node server/index.js`). It reads `process.env.PORT` and listens on `0.0.0.0`. Locally, with no `PORT`, it uses 8787.
+7.3. Production hosting is the free Render web service, which deploys from `main`. Render's filesystem is ephemeral, so the on-disk cache is a performance cache, not the source of truth.
+7.4. `node_modules` and `dist` are not committed. `npm run build` writes the client into `dist`. `npm test` runs the server tests and the client tests.
+7.5. Frontend development uses `npm run dev`: Vite on port 5173 proxies `/api` to the API on port 8787.

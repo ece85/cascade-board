@@ -3,7 +3,7 @@ import { buildSeries, precipHoursFromCumulative } from './derive.js'
 import { fetchJson } from './http.js'
 import { num, pacificDate, parseStationTime, toDir, toF, toInches, toMph } from './units.js'
 
-const LIST_TTL = 6 * 60 * 60 * 1000
+export const LIST_TTL = 6 * 60 * 60 * 1000
 const LIST_URL = 'https://wcc.sc.egov.usda.gov/awdbRestApi/services/v1/stations?stationTriplets=*:WA:SNTL,*:OR:SNTL&activeOnly=true'
 
 let listCache = { at: 0, stations: null, pending: null }
