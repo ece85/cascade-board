@@ -16,10 +16,24 @@ export const METRICS = [
 ]
 
 export const STATS = [
-  { id: 'snow7d', label: 'New snow, 7 days' },
-  { id: 'snow24', label: 'New snow, 24 hours' },
+  { id: 'snow7d', label: 'New snow, past 7 days' },
+  { id: 'snow24', label: 'New snow, past 24 hours' },
   { id: 'depth', label: 'Snow depth' },
+  { id: 'fcst24', label: 'Forecast snow, next 24 hours' },
+  { id: 'fcst48', label: 'Forecast snow, next 48 hours' },
+  { id: 'fcst7d', label: 'Forecast snow, next 7 days' },
+  { id: 'fcst10d', label: 'Forecast snow, next 10 days' },
 ]
+
+const FORECAST_KEYS = { fcst24: 'snow24', fcst48: 'snow48', fcst7d: 'snow7d', fcst10d: 'snow10d' }
+
+export function statCap(stat) {
+  if (stat === 'snow24' || stat === 'fcst24') return 16
+  if (stat === 'fcst48') return 24
+  if (stat === 'snow7d' || stat === 'fcst7d') return 40
+  if (stat === 'fcst10d') return 60
+  return 90
+}
 
 export const BASEMAPS = [
   {
@@ -74,6 +88,45 @@ export function tileLayerProps(id) {
   return props
 }
 
+export function withForecast(observed, forecastPoints, now = Date.now()) {
+  const past = (observed || [])
+    .filter((point) => point.t <= now)
+    .map((point) => ({ ...point, forecast: false }))
+  let cumulative = 0
+  for (let index = past.length - 1; index >= 0; index -= 1) {
+    if (past[index].precipCumIn != null) {
+      cumulative = past[index].precipCumIn
+      break
+    }
+  }
+  const future = []
+  for (const point of forecastPoints || []) {
+    if (point?.t == null || !(point.stepMs > 0)) continue
+    const slots = Math.max(1, Math.round(point.stepMs / 3600000))
+    const snowEach = point.snowIn == null ? null : point.snowIn / slots
+    const precipEach = point.precipIn == null ? null : point.precipIn / slots
+    for (let slot = 0; slot < slots; slot += 1) {
+      const t = point.t - point.stepMs + (slot + 1) * 3600000
+      if (t <= now) continue
+      if (precipEach != null) cumulative += precipEach
+      future.push({
+        t,
+        newSnowIn: snowEach,
+        precipHourIn: precipEach,
+        precipCumIn: point.precipIn == null ? null : cumulative,
+        tempF: point.tempF ?? null,
+        windMph: point.windMph ?? null,
+        gustMph: point.gustMph ?? null,
+        windDir: point.windDir ?? null,
+        freezingFt: point.freezingFt ?? null,
+        forecast: true,
+      })
+    }
+  }
+  future.sort((a, b) => a.t - b.t)
+  return [...past, ...future]
+}
+
 export function hoursFor(range) {
   return RANGES.find((item) => item.id === range)?.hours || 168
 }
@@ -118,9 +171,15 @@ export function statReading(stats, stat) {
   return { value: stats.depth ?? null, estimated: false }
 }
 
+export function readingFor(stat, observation, forecast) {
+  const key = FORECAST_KEYS[stat]
+  if (key) return { value: forecast?.[key] ?? null, estimated: false }
+  return statReading(observation, stat)
+}
+
 export function colorFor(value, stat) {
   if (value == null || Number.isNaN(Number(value))) return '#66788a'
-  const cap = stat === 'snow24' ? 16 : stat === 'snow7d' ? 40 : 90
+  const cap = statCap(stat)
   const t = Math.max(0, Math.min(1, Number(value) / cap))
   const stops = [
     [0, [90, 112, 128]],

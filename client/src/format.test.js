@@ -9,9 +9,12 @@ import {
   colorFor,
   hoursFor,
   matchesQuery,
+  readingFor,
+  statCap,
   statReading,
   tileLayerProps,
   withDisplayCoords,
+  withForecast,
 } from './format'
 
 const PROVIDERS = [
@@ -84,12 +87,53 @@ describe('basemap providers', () => {
 
 describe('map stat and plot metrics', () => {
   it('colors pins by 7-day new snow, 24-hour new snow, or depth', () => {
-    expect(STATS.map((item) => item.id)).toEqual(['snow7d', 'snow24', 'depth'])
+    expect(STATS.map((item) => item.id)).toEqual(['snow7d', 'snow24', 'depth', 'fcst24', 'fcst48', 'fcst7d', 'fcst10d'])
     expect(statReading({ snow7d: 12, snow7dEst: true, depth: 40 }, 'snow7d')).toEqual({ value: 12, estimated: true })
     expect(statReading({ depth: 40 }, 'depth')).toEqual({ value: 40, estimated: false })
     expect(statReading(null, 'depth')).toEqual({ value: null, estimated: false })
+    expect(readingFor('fcst24', { snow24: 3 }, { snow24: 8 })).toEqual({ value: 8, estimated: false })
+    expect(readingFor('fcst7d', null, null)).toEqual({ value: null, estimated: false })
+    expect(readingFor('depth', { depth: 40 }, { snow24: 8 })).toEqual({ value: 40, estimated: false })
+    expect(statCap('fcst24')).toBe(16)
+    expect(statCap('fcst48')).toBe(24)
+    expect(statCap('fcst7d')).toBe(40)
+    expect(statCap('fcst10d')).toBe(60)
     expect(colorFor(null, 'depth')).toBe('#66788a')
     expect(colorFor(0, 'snow7d')).toMatch(/^rgb/)
+    expect(colorFor(0, 'fcst24')).toMatch(/^rgb/)
+  })
+
+  it('continues observed lines with forecast steps after now', () => {
+    const now = Date.parse('2026-12-10T12:00:00Z')
+    const points = withForecast(
+      [
+        { t: now - 3600000, tempF: 30, precipCumIn: 1.5, newSnowIn: 0.2 },
+        { t: now + 3600000, tempF: 31, precipCumIn: 1.6, newSnowIn: 0.1 },
+      ],
+      [
+        {
+          t: now + 3 * 3600000,
+          stepMs: 3 * 3600000,
+          snowIn: 3,
+          precipIn: 0.3,
+          tempF: 28,
+          windMph: 10,
+          gustMph: 18,
+          windDir: 270,
+          freezingFt: 4000,
+        },
+      ],
+      now,
+    )
+    expect(points.map((point) => point.t)).toEqual([now - 3600000, now + 3600000, now + 2 * 3600000, now + 3 * 3600000])
+    expect(points[0].forecast).toBe(false)
+    expect(points[1].forecast).toBe(true)
+    expect(points[1].newSnowIn).toBe(1)
+    expect(points[1].precipCumIn).toBeCloseTo(1.6)
+    expect(points[3].precipCumIn).toBeCloseTo(1.8)
+    expect(points[3].tempF).toBe(28)
+    expect(points[3].freezingFt).toBe(4000)
+    expect(points.filter((point) => point.t > now).every((point) => point.forecast)).toBe(true)
   })
 
   it('offers one plot metric per reading the networks report', () => {

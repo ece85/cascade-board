@@ -28,6 +28,19 @@ export async function fetchJson(url, { retries = 3, timeout = 45000, headers = {
   throw last
 }
 
+export async function fetchBuffer(url, { timeout = 45000 } = {}) {
+  const response = await fetch(url, {
+    headers: { 'User-Agent': USER_AGENT, Accept: 'application/octet-stream' },
+    signal: AbortSignal.timeout(timeout),
+  })
+  if (!response.ok) {
+    const error = new Error(`HTTP ${response.status} for ${url}`)
+    error.status = response.status
+    throw error
+  }
+  return Buffer.from(await response.arrayBuffer())
+}
+
 export async function fetchText(url, { timeout = 20000 } = {}) {
   const response = await fetch(url, {
     headers: { 'User-Agent': USER_AGENT, Accept: 'text/html' },

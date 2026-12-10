@@ -79,6 +79,21 @@ describe('basemap and view state', () => {
     expect(loadState().selected).toEqual(['nwac:43'])
   })
 
+  it('keeps a forecast map stat in the URL and localStorage', () => {
+    for (const stat of ['fcst24', 'fcst48', 'fcst7d', 'fcst10d']) {
+      persistState({ ...DEFAULT_STATE, stat, basemap: 'usgs' })
+      expect(loadState().stat).toBe(stat)
+      expect(new URLSearchParams(window.location.search).get('stat')).toBe(stat)
+      expect(JSON.parse(localStorage.getItem('cascade-board-v1')).stat).toBe(stat)
+      localStorage.clear()
+      setSearch('')
+    }
+    localStorage.setItem('cascade-board-v1', JSON.stringify({ ...DEFAULT_STATE, stat: 'fcst48', basemap: 'satellite' }))
+    setSearch('?stat=fcst10d&b=streets')
+    expect(loadState().stat).toBe('fcst10d')
+    expect(loadState().basemap).toBe('streets')
+  })
+
   it('keeps switching back and forth between every basemap', () => {
     for (const basemap of ['usgs', 'streets', 'satellite', 'topo', 'satellite', 'topo']) {
       persistState({ ...DEFAULT_STATE, basemap })

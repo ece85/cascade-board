@@ -3,7 +3,7 @@ import 'leaflet/dist/leaflet.css'
 import MapView from './MapView'
 import PlotsView from './PlotsView'
 import StationTable from './Table'
-import { hoursFor, matchesQuery } from './format'
+import { fmtWhen, hoursFor, matchesQuery } from './format'
 import { loadState, persistState } from './state'
 
 export default function App() {
@@ -13,6 +13,8 @@ export default function App() {
   const [catalogError, setCatalogError] = useState(null)
   const [summary, setSummary] = useState(null)
   const [seriesById, setSeriesById] = useState({})
+  const [forecast, setForecast] = useState(null)
+  const [forecastById, setForecastById] = useState({})
   const [search, setSearch] = useState('')
   const [tableOpen, setTableOpen] = useState(true)
   const [flyTarget, setFlyTarget] = useState(null)
@@ -65,6 +67,26 @@ export default function App() {
     }
   }, [])
 
+  useEffect(() => {
+    let stop = false
+    let timer
+    async function tick() {
+      try {
+        const response = await fetch('/api/forecast')
+        const data = await response.json()
+        if (!stop) setForecast(data)
+        timer = setTimeout(tick, data.status === 'ready' && data.runTime ? 5 * 60 * 1000 : 4000)
+      } catch {
+        timer = setTimeout(tick, 8000)
+      }
+    }
+    tick()
+    return () => {
+      stop = true
+      clearTimeout(timer)
+    }
+  }, [])
+
   const hours = hoursFor(state.range)
   const selectedKey = state.selected.join('|')
   useEffect(() => {
@@ -88,6 +110,30 @@ export default function App() {
       controller.abort()
     }
   }, [selectedKey, hours, state.selected])
+
+  useEffect(() => {
+    if (!state.selected.length) return undefined
+    const controller = new AbortController()
+    let stop = false
+    fetch(`/api/forecast?ids=${encodeURIComponent(state.selected.join(','))}`, { signal: controller.signal })
+      .then((response) => response.json())
+      .then((data) => {
+        if (stop) return
+        const totals = new Map((data.stations || []).map((row) => [row.id, row]))
+        const next = {}
+        for (const series of data.series || []) {
+          next[series.id] = { points: series.points || [], totals: totals.get(series.id) || null, runTime: data.runTime }
+        }
+        setForecastById(next)
+      })
+      .catch((error) => {
+        if (error.name === 'AbortError' || stop) return
+      })
+    return () => {
+      stop = true
+      controller.abort()
+    }
+  }, [selectedKey, forecast?.runTime, state.selected])
 
   const stations = useMemo(() => {
     const all = [...nwac, ...snotel]
@@ -153,6 +199,7 @@ export default function App() {
             {nwac.length} NWAC · {snotel.length || '…'} SNOTEL
           </span>
           <span>{describe(summary)}</span>
+          <span>{describeForecast(forecast)}</span>
           {state.view === 'map' && (
             <button type="button" onClick={() => setTableOpen((open) => !open)}>
               {tableOpen ? 'Hide table' : 'Show table'}
@@ -170,12 +217,14 @@ export default function App() {
       </header>
       {catalogError && <p className="banner">{catalogError}</p>}
       {summary?.lastError && <p className="banner">{summary.lastError}</p>}
+      {forecast?.status === 'error' && forecast.error && <p className="banner">{forecast.error}</p>}
       <main>
         <div className={state.view === 'map' ? 'view map-layout' : 'view map-layout is-hidden'}>
           <MapView
             active={state.view === 'map'}
             stations={visibleStations}
             summary={summary}
+            forecast={forecast}
             stat={state.stat}
             basemap={state.basemap}
             selected={selectedSet}
@@ -203,6 +252,7 @@ export default function App() {
             stations={stations}
             selected={state.selected}
             seriesById={seriesById}
+            forecastById={forecastById}
             metrics={state.metrics}
             range={state.range}
             onToggle={toggle}
@@ -214,6 +264,14 @@ export default function App() {
       </main>
     </div>
   )
+}
+
+function describeForecast(forecast) {
+  if (!forecast?.runTime) {
+    if (forecast?.status === 'error') return 'GFS 0.25° unavailable'
+    return 'GFS 0.25° loading…'
+  }
+  return `GFS 0.25° init ${fmtWhen(forecast.runTime)}`
 }
 
 function describe(summary) {

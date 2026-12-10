@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { CircleMarker, MapContainer, Popup, ScaleControl, TileLayer, Tooltip, useMap, ZoomControl } from 'react-leaflet'
-import { BASEMAPS, STATS, basemapById, colorFor, fmtNum, fmtStat, fmtWhen, statReading, tileLayerProps, withDisplayCoords } from './format'
+import { BASEMAPS, STATS, basemapById, colorFor, fmtNum, fmtStat, fmtWhen, readingFor, statCap, tileLayerProps, withDisplayCoords } from './format'
 
 function ResizeMap({ active }) {
   const map = useMap()
@@ -21,7 +21,7 @@ function FlyTo({ target }) {
   return null
 }
 
-function StationLayer({ stations, summary, stat, selected, onToggle, zoomLabels }) {
+function StationLayer({ stations, summary, forecastById, stat, selected, onToggle, zoomLabels }) {
   const map = useMap()
   const [zoom, setZoom] = useState(map.getZoom())
   const [bounds, setBounds] = useState(map.getBounds())
@@ -40,7 +40,8 @@ function StationLayer({ stations, summary, stat, selected, onToggle, zoomLabels 
   const ordered = [...visible.filter((station) => !selected.has(station.id)), ...visible.filter((station) => selected.has(station.id))]
 
   return ordered.map((station) => {
-    const reading = statReading(summary?.byId?.[station.id], stat)
+    const forecast = forecastById?.[station.id]
+    const reading = readingFor(stat, summary?.byId?.[station.id], forecast)
     const label = fmtStat(reading.value, reading.estimated)
     const chosen = selected.has(station.id)
     return (
@@ -94,6 +95,22 @@ function StationLayer({ stations, summary, stat, selected, onToggle, zoomLabels 
                 <dd>{summary?.byId?.[station.id]?.temp == null ? '—' : `${fmtNum(summary.byId[station.id].temp, 0)}°F`}</dd>
               </div>
               <div>
+                <dt>Fcst 24h</dt>
+                <dd>{fmtStat(forecast?.snow24, false)} in</dd>
+              </div>
+              <div>
+                <dt>Fcst 48h</dt>
+                <dd>{fmtStat(forecast?.snow48, false)} in</dd>
+              </div>
+              <div>
+                <dt>Fcst 7d</dt>
+                <dd>{fmtStat(forecast?.snow7d, false)} in</dd>
+              </div>
+              <div>
+                <dt>Fcst 10d</dt>
+                <dd>{fmtStat(forecast?.snow10d, false)} in</dd>
+              </div>
+              <div>
                 <dt>Wind</dt>
                 <dd>
                   {summary?.byId?.[station.id]?.wind == null
@@ -120,13 +137,19 @@ function StationLayer({ stations, summary, stat, selected, onToggle, zoomLabels 
   })
 }
 
-export default function MapView({ active, stations, summary, stat, basemap, selected, onToggle, onStat, onBasemap, search, onSearch, flyTarget }) {
+export default function MapView({ active, stations, summary, forecast, stat, basemap, selected, onToggle, onStat, onBasemap, search, onSearch, flyTarget }) {
   const placed = useMemo(() => withDisplayCoords(stations), [stations])
+  const forecastById = useMemo(() => {
+    const map = {}
+    for (const row of forecast?.stations || []) map[row.id] = row
+    return map
+  }, [forecast])
   const layer = basemapById(basemap)
-  const cap = stat === 'snow24' ? 16 : stat === 'snow7d' ? 40 : 90
+  const cap = statCap(stat)
+  const forecastStat = stat.startsWith('fcst')
 
   return (
-    <div className="map-wrap" data-testid="map-view" data-stations={stations.length} data-basemap={layer.id}>
+    <div className="map-wrap" data-testid="map-view" data-stations={stations.length} data-basemap={layer.id} data-stat={stat}>
       <MapContainer center={[46.85, -121.7]} zoom={7} minZoom={5} maxZoom={16} zoomControl={false} className="map">
         <TileLayer key={layer.id} {...tileLayerProps(layer.id)} />
         <ZoomControl position="bottomright" />
@@ -136,6 +159,7 @@ export default function MapView({ active, stations, summary, stat, basemap, sele
         <StationLayer
           stations={placed}
           summary={summary}
+          forecastById={forecastById}
           stat={stat}
           selected={selected}
           onToggle={onToggle}
@@ -172,7 +196,11 @@ export default function MapView({ active, stations, summary, stat, basemap, sele
           <i />
           <span>{cap}+ in</span>
         </div>
-        <p className="overlay-note">Gray pins have no reading for this stat. A tilde means new snow is estimated. Labels appear as you zoom in.</p>
+        <p className="overlay-note">
+          {forecastStat
+            ? 'Inches of GFS 0.25° snow at the nearest grid cell. Gray means that forecast is not in yet.'
+            : 'Gray pins have no reading for this stat. A tilde means new snow is estimated. Labels appear as you zoom in.'}
+        </p>
       </div>
     </div>
   )

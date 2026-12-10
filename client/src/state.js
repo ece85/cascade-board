@@ -1,4 +1,4 @@
-import { METRICS } from './format'
+import { METRICS, STATS as STAT_LIST } from './format'
 
 const STORAGE_KEY = 'cascade-board-v1'
 
@@ -15,7 +15,7 @@ export const DEFAULT_STATE = {
 const VIEWS = new Set(['map', 'plots'])
 const SOURCES = new Set(['all', 'nwac', 'snotel'])
 const RANGES = new Set(['24h', '3d', '7d', '14d'])
-const STATS = new Set(['snow7d', 'snow24', 'depth'])
+const STATS = new Set(STAT_LIST.map((item) => item.id))
 const BASEMAPS = new Set(['topo', 'usgs', 'streets', 'satellite'])
 const METRIC_IDS = new Set(METRICS.map((metric) => metric.id))
 

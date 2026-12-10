@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { TimeChart } from './Charts'
-import { METRICS, RANGES, fmtNum, fmtWhen, matchesQuery } from './format'
+import { METRICS, RANGES, fmtNum, fmtWhen, matchesQuery, withForecast } from './format'
 
 function ChartBlock({ title, children }) {
   return (
@@ -11,7 +11,7 @@ function ChartBlock({ title, children }) {
   )
 }
 
-function StationPlot({ station, row, metrics, range, onRemove }) {
+function StationPlot({ station, row, forecastRow, metrics, range, onRemove }) {
   const ready = row && row.hours === range.hours
   if (!ready) {
     return (
@@ -36,7 +36,9 @@ function StationPlot({ station, row, metrics, range, onRemove }) {
       </article>
     )
   }
-  const points = row.points || []
+  const now = Date.now()
+  const points = withForecast(row.points, forecastRow?.points, now)
+  const totals = forecastRow?.totals
   return (
     <article className="panel" data-testid="plot-panel" data-station={row.id}>
       <header>
@@ -47,7 +49,7 @@ function StationPlot({ station, row, metrics, range, onRemove }) {
             {row.elevationFt != null && <span>{fmtNum(row.elevationFt, 0)} ft</span>}
             {row.state && <span>{row.state}</span>}
             {row.archived && <span className="badge archive">archived</span>}
-            <span>as of {fmtWhen(points.at(-1)?.t)}</span>
+            <span>as of {fmtWhen(row.points?.at(-1)?.t)}</span>
             {row.stale && <span>cached</span>}
           </p>
         </div>
@@ -55,6 +57,12 @@ function StationPlot({ station, row, metrics, range, onRemove }) {
           Remove
         </button>
       </header>
+      {totals && (
+        <p className="note">
+          GFS 0.25° snow {fmtNum(totals.snow24)} / {fmtNum(totals.snow48)} / {fmtNum(totals.snow7d)} / {fmtNum(totals.snow10d)} in over the next 24h / 48h / 7d / 10d
+          {forecastRow.runTime ? ` · init ${fmtWhen(forecastRow.runTime)}` : ''}
+        </p>
+      )}
       {row.notes?.map((note) => (
         <p key={note} className="note">
           {note}
@@ -66,6 +74,7 @@ function StationPlot({ station, row, metrics, range, onRemove }) {
             <TimeChart
               points={points}
               range={range.id}
+              now={now}
               kind="bar"
               yLabel="inches"
               min={0}
@@ -75,7 +84,7 @@ function StationPlot({ station, row, metrics, range, onRemove }) {
         )}
         {metrics.includes('depth') && (
           <ChartBlock title="Snow depth">
-            <TimeChart points={points} range={range.id} yLabel="inches" series={[{ key: 'depthIn', color: '#8fd4ef', label: 'Depth' }]} />
+            <TimeChart points={points} range={range.id} now={now} yLabel="inches" series={[{ key: 'depthIn', color: '#8fd4ef', label: 'Depth' }]} />
           </ChartBlock>
         )}
         {metrics.includes('precip') && (
@@ -83,6 +92,7 @@ function StationPlot({ station, row, metrics, range, onRemove }) {
             <TimeChart
               points={points}
               range={range.id}
+              now={now}
               yLabel="inches"
               min={0}
               series={[{ key: 'precipCumIn', color: '#8eb0f2', label: 'Precip' }]}
@@ -91,7 +101,7 @@ function StationPlot({ station, row, metrics, range, onRemove }) {
         )}
         {metrics.includes('temp') && (
           <ChartBlock title="Temperature">
-            <TimeChart points={points} range={range.id} yLabel="°F" series={[{ key: 'tempF', color: '#f0a090', label: 'Temp' }]} />
+            <TimeChart points={points} range={range.id} now={now} yLabel="°F" series={[{ key: 'tempF', color: '#f0a090', label: 'Temp' }]} />
           </ChartBlock>
         )}
         {metrics.includes('wind') && (
@@ -99,6 +109,7 @@ function StationPlot({ station, row, metrics, range, onRemove }) {
             <TimeChart
               points={points}
               range={range.id}
+              now={now}
               yLabel="mph"
               min={0}
               series={[
@@ -113,6 +124,7 @@ function StationPlot({ station, row, metrics, range, onRemove }) {
             <TimeChart
               points={points}
               range={range.id}
+              now={now}
               kind="dot"
               yLabel="degrees"
               min={0}
@@ -123,10 +135,21 @@ function StationPlot({ station, row, metrics, range, onRemove }) {
             />
           </ChartBlock>
         )}
+        {points.some((point) => point.forecast && point.freezingFt != null) && (
+          <ChartBlock title="Freezing level">
+            <TimeChart
+              points={points}
+              range={range.id}
+              now={now}
+              yLabel="feet"
+              series={[{ key: 'freezingFt', color: '#9fd8c8', label: 'Freezing level' }]}
+            />
+          </ChartBlock>
+        )}
         {metrics.includes('swe') && (
           <ChartBlock title="Snow water equivalent">
             {row.source === 'snotel' ? (
-              <TimeChart points={points} range={range.id} yLabel="inches" series={[{ key: 'sweIn', color: '#8ed7b0', label: 'SWE' }]} />
+              <TimeChart points={points} range={range.id} now={now} yLabel="inches" series={[{ key: 'sweIn', color: '#8ed7b0', label: 'SWE' }]} />
             ) : (
               <p className="chart-empty">SWE is reported by SNOTEL. This NWAC station does not have it.</p>
             )}
@@ -137,7 +160,7 @@ function StationPlot({ station, row, metrics, range, onRemove }) {
   )
 }
 
-export default function PlotsView({ stations, selected, seriesById, metrics, range, onToggle, onRange, onMetrics, limitMsg }) {
+export default function PlotsView({ stations, selected, seriesById, forecastById, metrics, range, onToggle, onRange, onMetrics, limitMsg }) {
   const [query, setQuery] = useState('')
   const list = stations.filter((station) => matchesQuery(station, query))
   const rangeMeta = RANGES.find((item) => item.id === range) || RANGES[2]
@@ -194,6 +217,7 @@ export default function PlotsView({ stations, selected, seriesById, metrics, ran
             key={id}
             station={byId.get(id)}
             row={seriesById[id]}
+            forecastRow={forecastById?.[id]}
             metrics={metrics}
             range={rangeMeta}
             onRemove={onToggle}

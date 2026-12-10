@@ -24,7 +24,7 @@ function formatTickValue(value) {
   return String(Math.round(value * 10) / 10).replace(/\.0$/, '')
 }
 
-export function TimeChart({ points, kind = 'line', series, yLabel, min, max, ticks, tickFormat, range }) {
+export function TimeChart({ points, kind = 'line', series, yLabel, min, max, ticks, tickFormat, range, now }) {
   const ref = useRef(null)
   const [width, setWidth] = useState(640)
 
@@ -75,20 +75,33 @@ export function TimeChart({ points, kind = 'line', series, yLabel, min, max, tic
   const barW = Math.max(1.4, Math.min(12, ((plotW * step) / (t1 - t0)) * 0.7))
   const estimated = series.some((item) => item.estKey && points.some((point) => point[item.estKey] && point[item.key] != null))
 
-  const linePath = (key) => {
+  const linePath = (key, forecast) => {
     let path = ''
     let drawing = false
-    for (const point of points) {
+    for (let index = 0; index < points.length; index += 1) {
+      const point = points[index]
       const value = point[key]
-      if (value == null || !Number.isFinite(value)) {
+      const isForecast = Boolean(point.forecast)
+      if (value == null || !Number.isFinite(value) || isForecast !== forecast) {
         drawing = false
         continue
+      }
+      if (!drawing && forecast && index > 0) {
+        const previous = points[index - 1]
+        const previousValue = previous[key]
+        if (previousValue != null && Number.isFinite(previousValue)) {
+          path += `M${x(previous.t).toFixed(1)},${y(previousValue).toFixed(1)}`
+          drawing = true
+        }
       }
       path += `${drawing ? 'L' : 'M'}${x(point.t).toFixed(1)},${y(value).toFixed(1)}`
       drawing = true
     }
     return path
   }
+  const hasForecast = points.some((point) => point.forecast)
+  const spanHours = (t1 - t0) / 3600000
+  const tickRange = spanHours > 72 ? '7d' : spanHours > 30 ? '3d' : range || '24h'
 
   return (
     <div className="chart" ref={ref}>
@@ -118,30 +131,46 @@ export function TimeChart({ points, kind = 'line', series, yLabel, min, max, tic
                 width={barW}
                 height={Math.max(0, Math.abs(baseline - top))}
                 fill={est ? item.estColor : item.color}
+                fillOpacity={point.forecast ? 0.45 : 0.95}
+                stroke={point.forecast ? item.color : 'none'}
+                strokeDasharray={point.forecast ? '2 1' : undefined}
                 rx="1"
               />
             )
           })}
         {kind === 'line' &&
           series.map((item) => (
-            <path
-              key={item.key}
-              d={linePath(item.key)}
-              fill="none"
-              stroke={item.color}
-              strokeWidth="1.7"
-              strokeDasharray={item.dash ? '4 3' : undefined}
-            />
+            <g key={item.key}>
+              <path d={linePath(item.key, false)} fill="none" stroke={item.color} strokeWidth="1.7" strokeDasharray={item.dash ? '4 3' : undefined} />
+              <path d={linePath(item.key, true)} fill="none" stroke={item.color} strokeWidth="1.7" strokeDasharray="6 4" />
+            </g>
           ))}
         {kind === 'dot' &&
           points.map((point) => {
             const value = point[series[0].key]
             if (value == null) return null
-            return <circle key={point.t} cx={x(point.t)} cy={y(value)} r="2.3" fill={series[0].color} />
+            return (
+              <circle
+                key={point.t}
+                cx={x(point.t)}
+                cy={y(value)}
+                r="2.3"
+                fill={point.forecast ? 'none' : series[0].color}
+                stroke={series[0].color}
+              />
+            )
           })}
+        {now != null && now >= t0 && now <= t1 && (
+          <g>
+            <line x1={x(now)} x2={x(now)} y1={pad.t} y2={pad.t + plotH} stroke="#f4e7c5" strokeDasharray="2 3" />
+            <text x={Math.min(width - pad.r - 4, x(now) + 4)} y={pad.t + 10} className="tick">
+              now
+            </text>
+          </g>
+        )}
         {xTicks.map((tick) => (
           <text key={tick} x={x(tick)} y={height - 6} textAnchor="middle" className="tick">
-            {fmtTick(tick, range)}
+            {fmtTick(tick, tickRange)}
           </text>
         ))}
       </svg>
@@ -156,6 +185,12 @@ export function TimeChart({ points, kind = 'line', series, yLabel, min, max, tic
           <span>
             <i style={{ background: series[0].estColor }} />
             est.
+          </span>
+        )}
+        {hasForecast && (
+          <span>
+            <i className="forecast-swatch" />
+            forecast
           </span>
         )}
       </div>

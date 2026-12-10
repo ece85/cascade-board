@@ -20,7 +20,7 @@ Cascade Board is a public mountain-weather dashboard for a skier in the Pacific 
 
 2.1. The map is a pannable, zoomable slippy map (zoom 5 through 16, opening on the Cascades) used to find stations and add them to the plots.
 2.2. Pins sit on station coordinates. Stations that share a coordinate are nudged apart so each pin stays clickable.
-2.3. The user chooses the pin stat: total new snow over the past 7 days (the default), new snow over the past 24 hours, or total snow depth at the station.
+2.3. The user chooses the pin stat: total new snow over the past 7 days (the default), new snow over the past 24 hours, total snow depth, or forecast snowfall over the next 24 hours, 48 hours, 7 days, or 10 days. Forecast stats are defined in section 8.
 2.4. Pins are colored on a scale for that stat. Gray means there is no reading. A tilde means the new-snow value is estimated. Value labels appear as the user zooms in.
 2.5. Clicking a pin adds or removes that station from the plots. The popup also shows depth, 24-hour new snow, 7-day new snow, temperature, wind, and the observation time.
 2.6. A search box filters the pins and the table by station name and related text.
@@ -51,7 +51,7 @@ Cascade Board is a public mountain-weather dashboard for a skier in the Pacific 
 
 ## 5. State
 
-5.1. The view (map or plots), source filter, plot range, metrics, station selection, map stat, and basemap persist in the URL and in `localStorage`.
+5.1. The view (map or plots), source filter, plot range, metrics, station selection, map stat (including the forecast windows), and basemap persist in the URL and in `localStorage`.
 5.2. When the URL contains any of those fields, the URL is the source of truth and omitted fields use the defaults. Otherwise the saved local state is used. Broken local storage is ignored.
 5.3. At most eight station ids are kept. Unknown metric ids are dropped. Unknown view, source, range, stat, or basemap values fall back to the defaults.
 5.4. There is no viewer account. Anyone with the link sees the same selection.
@@ -64,7 +64,7 @@ Cascade Board is a public mountain-weather dashboard for a skier in the Pacific 
 6.4. Observations are fresh for 15 minutes. A plot may show a cache up to 6 hours old while a refresh is in flight, and that response is marked stale.
 6.5. NWAC series requests run with concurrency 8. SNOTEL series requests run with concurrency 4, because AWDB is slow and sometimes drops requests. Failed fetches are retried. A failed station stays gray until the next refresh.
 6.6. Disk cache lives in `server/cache/` and is gitignored. Refresh clears the fresh window and walks both catalogs again.
-6.7. The API exposes `GET /api/health`, `GET /api/stations`, `GET /api/summary`, `GET /api/series`, and `POST /api/refresh`. API responses are not stored by the browser. The built client is served from `dist`, with the index document for non-API routes.
+6.7. The API exposes `GET /api/health`, `GET /api/stations`, `GET /api/summary`, `GET /api/series`, `GET /api/forecast`, and `POST /api/refresh`. API responses are not stored by the browser. The built client is served from `dist`, with the index document for non-API routes.
 
 ## 7. Hosting
 
@@ -73,3 +73,16 @@ Cascade Board is a public mountain-weather dashboard for a skier in the Pacific 
 7.3. Production hosting is the free Render web service, which deploys from `main`. Render's filesystem is ephemeral, so the on-disk cache is a performance cache, not the source of truth.
 7.4. `node_modules` and `dist` are not committed. `npm run build` writes the client into `dist`. `npm test` runs the server tests and the client tests.
 7.5. Frontend development uses `npm run dev`: Vite on port 5173 proxies `/api` to the API on port 8787.
+
+## 8. Forecasts
+
+8.1. Every NWAC and SNOTEL station gets a forecast from GFS 0.25° (`gfs.tCCz.pgrb2.0p25` on NOAA NOMADS), the same model behind the SpotWx `gfs_pgrb2_0p25` product. It is not a blend.
+8.2. Open-Meteo's `gfs025` grid is that 0.25° model, but the fields this board needs (2 m temperature, 10 m wind, precipitation, snowfall) are not in that ingest. `gfs_global` mixes in the 0.11° GFS grid, and `gfs_seamless` blends HRRR. Those are not used.
+8.3. The server reads the GRIB filter for a Pacific Northwest box and samples the nearest 0.25° cell to each station's latitude and longitude. There is no elevation adjustment. Snow depth is 10:1 from precipitation while GFS categorical snow is on (or while 2 m temperature is at or below freezing if that flag is missing).
+8.4. The horizon is 16 days (384 hours). The first 48 hours are hourly. After that the series is 3-hourly, which matches the native GFS spacing after hour 120 and stays hourly-or-better through the 24-hour and 48-hour totals.
+8.5. `GET /api/forecast` returns the model id `gfs_pgrb2_0p25`, the run time, and per station the snowfall totals for the next 24 hours, 48 hours, 7 days, and 10 days. `GET /api/forecast?ids=` adds the step series (snowfall, precipitation, temperature, freezing level, wind, gust, direction) for up to eight stations.
+8.6. Totals are elapsed time from now, not local clock hours, so a daylight-saving change does not add or drop an hour. A step that started before now counts only the part still ahead. A step that ends at now counts as already observed.
+8.7. The map legend is in inches. The selected total is on the pin tooltip, and the popup lists all four forecast totals. The choice is the `stat` query parameter (`fcst24`, `fcst48`, `fcst7d`, `fcst10d`) and the same `cascade-board-v1` localStorage entry as the other map stats.
+8.8. On the plots, forecast values continue the observed new-snow, precipitation, temperature, wind, and wind-direction traces. Forecast segments are dashed, forecast bars are lighter, and a "now" marker splits the past from the forecast. A line under the station name gives the 24h / 48h / 7d / 10d snow totals. Freezing level is drawn when the run includes it.
+8.9. The header shows the model run's init time in Pacific time.
+8.10. GFS runs every 6 hours. The server keeps the parsed run in memory and in `server/cache`, and about once an hour it looks for a newer complete run (the 384-hour file is published). It does not download the same run again. Requests are batched, a few at a time, with a short gap. The cache is not the source of truth: a fresh process fetches the current run again.
