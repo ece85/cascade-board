@@ -1,0 +1,71 @@
+export const HOUR_MS = 60 * 60 * 1000
+
+// Same windows the map colors and the forecast API report.
+export const FORECAST_WINDOWS = [
+  ['snow24', 24 * HOUR_MS],
+  ['snow48', 48 * HOUR_MS],
+  ['snow7d', 7 * 24 * HOUR_MS],
+  ['snow10d', 10 * 24 * HOUR_MS],
+]
+
+// Each step covers (t - stepMs, t]. The window is [now, now + duration) in elapsed
+// milliseconds, so a daylight-saving transition does not add or drop an hour.
+// A step that only partly overlaps the window is prorated. A step that ends at
+// `now` or starts at the window end contributes nothing.
+export function accumulateSnow(steps, now, durationMs) {
+  const end = now + durationMs
+  let total = 0
+  let covered = now
+  let saw = false
+  for (const step of steps || []) {
+    if (step?.snowIn == null || !(step.stepMs > 0)) continue
+    const start = step.t - step.stepMs
+    const overlapEnd = Math.min(step.t, end)
+    const overlapStart = Math.max(start, now)
+    const overlap = overlapEnd - overlapStart
+    if (overlap <= 0) continue
+    saw = true
+    total += step.snowIn * (overlap / step.stepMs)
+    if (overlapEnd > covered) covered = overlapEnd
+  }
+  if (!saw) return { value: null, partial: true }
+  return { value: total, partial: covered < end - 1 }
+}
+
+// Cumulative forecast snowfall for the new-snow plot. The first sample is 0 at
+// `now`. Later samples are accumulateSnow from now, so the line passes through
+// the same 24h / 48h / 7d / 10d totals the map uses.
+export function forecastAccumSeries(steps, now) {
+  const future = (steps || []).filter((step) => step && step.t > now && step.stepMs > 0 && step.snowIn != null)
+  if (!future.length) return []
+  const last = future.reduce((max, step) => Math.max(max, step.t), now)
+  const times = new Set([now])
+  for (const step of future) times.add(step.t)
+  for (const [, duration] of FORECAST_WINDOWS) {
+    const t = now + duration
+    if (t <= last) times.add(t)
+  }
+  return [...times]
+    .sort((a, b) => a - b)
+    .map((t) => ({
+      t,
+      forecastAccumIn: t === now ? 0 : accumulateSnow(steps, now, t - now).value,
+    }))
+}
+
+export function applyForecastAccum(points, steps, now) {
+  const anchors = forecastAccumSeries(steps, now)
+  if (!anchors.length) return (points || []).map((point) => ({ ...point, forecastAccumIn: null }))
+  const anchorAt = new Map(anchors.map((point) => [point.t, point.forecastAccumIn]))
+  const merged = (points || []).map((point) => {
+    if (anchorAt.has(point.t)) return { ...point, forecastAccumIn: anchorAt.get(point.t) }
+    if (!(point.t > now)) return { ...point, forecastAccumIn: null }
+    return { ...point, forecastAccumIn: accumulateSnow(steps, now, point.t - now).value }
+  })
+  const have = new Set(merged.map((point) => point.t))
+  for (const anchor of anchors) {
+    if (!have.has(anchor.t)) merged.push({ t: anchor.t, forecastAccumIn: anchor.forecastAccumIn, forecast: anchor.t > now })
+  }
+  merged.sort((a, b) => a.t - b.t)
+  return merged
+}

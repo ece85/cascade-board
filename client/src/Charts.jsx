@@ -24,6 +24,23 @@ function formatTickValue(value) {
   return String(Math.round(value * 10) / 10).replace(/\.0$/, '')
 }
 
+export function chartTipText(point, series, overlay, tickRange) {
+  if (!point) return null
+  const bits = (series || [])
+    .map((item) => {
+      const value = point[item.key]
+      if (value == null || !Number.isFinite(value)) return null
+      return `${item.label} ${formatTickValue(value)}${point.forecast ? ' forecast' : ''}`
+    })
+    .filter(Boolean)
+  if (overlay) {
+    const value = point[overlay.key]
+    if (value != null && Number.isFinite(value)) bits.push(`${overlay.label} ${formatTickValue(value)}`)
+  }
+  if (!bits.length) return null
+  return `${fmtTick(point.t, tickRange)} · ${bits.join(' · ')}`
+}
+
 export function nearestChartPoint(points, xOf, localX, maxDistance = 40) {
   let best = null
   let bestDist = Infinity
@@ -38,7 +55,7 @@ export function nearestChartPoint(points, xOf, localX, maxDistance = 40) {
   return best
 }
 
-export function TimeChart({ points, kind = 'line', series, yLabel, min, max, ticks, tickFormat, range, now }) {
+export function TimeChart({ points, kind = 'line', series, yLabel, min, max, ticks, tickFormat, range, now, overlay }) {
   const ref = useRef(null)
   const svgRef = useRef(null)
   const [tip, setTip] = useState(null)
@@ -73,8 +90,22 @@ export function TimeChart({ points, kind = 'line', series, yLabel, min, max, tic
     )
   }
 
+  const overlayValues = []
+  if (overlay) {
+    for (const point of points || []) {
+      const value = point[overlay.key]
+      if (value != null && Number.isFinite(value)) overlayValues.push(value)
+    }
+  }
+  const overlayOn = overlayValues.length > 0
+
   const height = 176
-  const pad = { l: width < 420 ? 34 : 40, r: width < 420 ? 26 : 12, t: 12, b: 28 }
+  const pad = {
+    l: width < 420 ? 34 : 40,
+    r: overlayOn ? (width < 420 ? 36 : 42) : width < 420 ? 26 : 12,
+    t: overlayOn ? 16 : 12,
+    b: 28,
+  }
   const plotW = Math.max(20, width - pad.l - pad.r)
   const plotH = height - pad.t - pad.b
   let low = min != null ? min : Math.min(...values)
@@ -83,11 +114,17 @@ export function TimeChart({ points, kind = 'line', series, yLabel, min, max, tic
   if (max == null) high += (Math.max(...values) - Math.min(...values) || 1) * 0.1
   if (high <= low) high = low + 1
 
+  let overlayLow = overlay?.min != null ? overlay.min : Math.min(...overlayValues)
+  let overlayHigh = overlay?.max != null ? overlay.max : Math.max(...overlayValues)
+  if (!(overlayHigh > overlayLow)) overlayHigh = overlayLow + 1
+
   const t0 = points[0].t
   const t1 = points[points.length - 1].t === points[0].t ? points[0].t + 3600000 : points[points.length - 1].t
   const x = (t) => pad.l + ((t - t0) / (t1 - t0)) * plotW
   const y = (value) => pad.t + ((high - value) / (high - low)) * plotH
+  const yRight = (value) => pad.t + ((overlayHigh - value) / (overlayHigh - overlayLow)) * plotH
   const yTicks = ticks || niceTicks(low, high, 4)
+  const overlayTicks = overlayOn ? niceTicks(overlayLow, overlayHigh, 4) : []
   const xCount = width < 520 ? 3 : 5
   const xTicks = Array.from({ length: xCount }, (_, index) => t0 + ((t1 - t0) * index) / (xCount - 1))
   const step = points.length > 1 ? (t1 - t0) / (points.length - 1) : 3600000
@@ -118,6 +155,20 @@ export function TimeChart({ points, kind = 'line', series, yLabel, min, max, tic
     }
     return path
   }
+  const overlayPath = () => {
+    let path = ''
+    let drawing = false
+    for (const point of points) {
+      const value = point[overlay.key]
+      if (value == null || !Number.isFinite(value)) {
+        drawing = false
+        continue
+      }
+      path += `${drawing ? 'L' : 'M'}${x(point.t).toFixed(1)},${yRight(value).toFixed(1)}`
+      drawing = true
+    }
+    return path
+  }
   const hasForecast = points.some((point) => point.forecast)
   const spanHours = (t1 - t0) / 3600000
   const tickRange = spanHours > 72 ? '7d' : spanHours > 30 ? '3d' : range || '24h'
@@ -133,19 +184,15 @@ export function TimeChart({ points, kind = 'line', series, yLabel, min, max, tic
       setTip(null)
       return
     }
-    const bits = series
-      .map((item) => {
-        const value = point[item.key]
-        if (value == null || !Number.isFinite(value)) return null
-        return `${item.label} ${formatTickValue(value)}${point.forecast ? ' forecast' : ''}`
-      })
-      .filter(Boolean)
-    setTip(`${fmtTick(point.t, tickRange)} · ${bits.join(' · ')}`)
+    setTip(chartTipText(point, series, overlayOn ? overlay : null, tickRange))
   }
 
   return (
     <div className="chart" ref={ref}>
-      <div className="chart-label">{yLabel}</div>
+      <div className={overlayOn ? 'chart-label has-overlay' : 'chart-label'}>
+        <span>{yLabel}</span>
+        {overlayOn && <span className="chart-label-right">{overlay.yLabel || overlay.label}</span>}
+      </div>
       <svg
         ref={svgRef}
         viewBox={`0 0 ${width} ${height}`}
@@ -195,6 +242,26 @@ export function TimeChart({ points, kind = 'line', series, yLabel, min, max, tic
               <path d={linePath(item.key, true)} fill="none" stroke={item.color} strokeWidth="1.7" strokeDasharray="6 4" />
             </g>
           ))}
+        {overlayOn && (
+          <g>
+            <path d={overlayPath()} fill="none" stroke="#1c140c" strokeWidth="4.4" strokeLinejoin="round" strokeLinecap="round" />
+            <path
+              d={overlayPath()}
+              fill="none"
+              stroke={overlay.color}
+              strokeWidth="2.2"
+              strokeLinejoin="round"
+              strokeLinecap="round"
+              data-series={overlay.key}
+            />
+          </g>
+        )}
+        {overlayOn &&
+          overlayTicks.map((tick) => (
+            <text key={`overlay-${tick}`} x={width - pad.r + 6} y={yRight(tick) + 3} textAnchor="start" className="tick tick-overlay">
+              {formatTickValue(tick)}
+            </text>
+          ))}
         {kind === 'dot' &&
           points.map((point) => {
             const value = point[series[0].key]
@@ -213,7 +280,7 @@ export function TimeChart({ points, kind = 'line', series, yLabel, min, max, tic
         {now != null && now >= t0 && now <= t1 && (
           <g>
             <line x1={x(now)} x2={x(now)} y1={pad.t} y2={pad.t + plotH} stroke="#f4e7c5" strokeDasharray="2 3" />
-            <text x={Math.min(width - pad.r - 4, x(now) + 4)} y={pad.t + 10} className="tick">
+            <text x={Math.min(width - pad.r - 4, x(now) + 4)} y={pad.t + 10} className="tick now-label">
               now
             </text>
           </g>
@@ -241,6 +308,12 @@ export function TimeChart({ points, kind = 'line', series, yLabel, min, max, tic
           <span>
             <i className="forecast-swatch" />
             forecast
+          </span>
+        )}
+        {overlayOn && (
+          <span>
+            <i style={{ background: overlay.color }} />
+            {overlay.label}
           </span>
         )}
       </div>

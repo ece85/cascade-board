@@ -1,6 +1,9 @@
+import { accumulateSnow, FORECAST_WINDOWS, HOUR_MS } from '../client/src/snow.js'
 import { readJson, writeJson } from './cache.js'
 import { decodeGrib, gridIndex } from './grib2.js'
 import { USER_AGENT, fetchBuffer, fetchText } from './http.js'
+
+export { accumulateSnow, HOUR_MS }
 
 // Open-Meteo's `gfs025` / `ncep_gfs025` is the real global 0.25° grid, but that
 // ingest does not include 2 m temperature, 10 m wind, precipitation, or snowfall
@@ -18,20 +21,12 @@ export const MODEL_LABEL = 'GFS 0.25°'
 export const SOURCE = 'NOAA NOMADS gfs.tCCz.pgrb2.0p25'
 export const SNOW_RATIO = 10
 export const HORIZON_HOURS = 384
-export const CHECK_INTERVAL_MS = 60 * 60 * 1000
-export const HOUR_MS = 60 * 60 * 1000
+export const CHECK_INTERVAL_MS = HOUR_MS
 
 const CACHE_NAME = 'forecast-gfs025.json'
 const BBOX = { left: -125.5, right: -116, top: 49.5, bottom: 41.5 }
 const FETCH_CONCURRENCY = 4
 const FETCH_GAP_MS = 120
-
-const WINDOWS = [
-  ['snow24', 24 * HOUR_MS],
-  ['snow48', 48 * HOUR_MS],
-  ['snow7d', 7 * 24 * HOUR_MS],
-  ['snow10d', 10 * 24 * HOUR_MS],
-]
 
 let record = loadCached()
 let running = false
@@ -173,30 +168,6 @@ export function stepsFromSamples(samples, runTime) {
   return steps
 }
 
-// Each step covers (t - stepMs, t]. The window is [now, now + duration) in elapsed
-// milliseconds, so a daylight-saving transition does not add or drop an hour.
-// A step that only partly overlaps the window is prorated. A step that ends at
-// `now` or starts at the window end contributes nothing.
-export function accumulateSnow(steps, now, durationMs) {
-  const end = now + durationMs
-  let total = 0
-  let covered = now
-  let saw = false
-  for (const step of steps || []) {
-    if (step?.snowIn == null || !(step.stepMs > 0)) continue
-    const start = step.t - step.stepMs
-    const overlapEnd = Math.min(step.t, end)
-    const overlapStart = Math.max(start, now)
-    const overlap = overlapEnd - overlapStart
-    if (overlap <= 0) continue
-    saw = true
-    total += step.snowIn * (overlap / step.stepMs)
-    if (overlapEnd > covered) covered = overlapEnd
-  }
-  if (!saw) return { value: null, partial: true }
-  return { value: total, partial: covered < end - 1 }
-}
-
 function round2(value) {
   if (value == null || Number.isNaN(value)) return null
   return Math.round(value * 100) / 100
@@ -210,7 +181,7 @@ export function describeForecast(source, ids = [], now = Date.now()) {
   for (const [id, steps] of entries) {
     const totals = {}
     let partial = false
-    for (const [key, duration] of WINDOWS) {
+    for (const [key, duration] of FORECAST_WINDOWS) {
       const accumulated = accumulateSnow(steps, now, duration)
       totals[key] = round2(accumulated.value)
       if (key === 'snow10d') partial = accumulated.partial

@@ -1,6 +1,21 @@
 import { useState } from 'react'
 import { TimeChart } from './Charts'
 import { METRICS, RANGES, fmtNum, fmtWhen, matchesQuery, withForecast } from './format'
+import { applyForecastAccum } from './snow'
+
+export const NEW_SNOW_CHART = {
+  kind: 'bar',
+  yLabel: 'inches',
+  min: 0,
+  series: [{ key: 'newSnowIn', estKey: 'newSnowEst', color: '#d5e38a', estColor: '#e0a45a', label: 'New snow' }],
+  overlay: {
+    key: 'forecastAccumIn',
+    color: '#ff9f43',
+    label: 'Forecast accumulated',
+    yLabel: 'Forecast accumulated',
+    min: 0,
+  },
+}
 
 function ChartBlock({ title, children }) {
   return (
@@ -37,7 +52,7 @@ function StationPlot({ station, row, forecastRow, metrics, range, onRemove }) {
     )
   }
   const now = Date.now()
-  const points = withForecast(row.points, forecastRow?.points, now)
+  const points = applyForecastAccum(withForecast(row.points, forecastRow?.points, now), forecastRow?.points, now)
   const totals = forecastRow?.totals
   return (
     <article className="panel" data-testid="plot-panel" data-station={row.id}>
@@ -75,10 +90,11 @@ function StationPlot({ station, row, forecastRow, metrics, range, onRemove }) {
               points={points}
               range={range.id}
               now={now}
-              kind="bar"
-              yLabel="inches"
-              min={0}
-              series={[{ key: 'newSnowIn', estKey: 'newSnowEst', color: '#d5e38a', estColor: '#e0a45a', label: 'New snow' }]}
+              kind={NEW_SNOW_CHART.kind}
+              yLabel={NEW_SNOW_CHART.yLabel}
+              min={NEW_SNOW_CHART.min}
+              series={NEW_SNOW_CHART.series}
+              overlay={NEW_SNOW_CHART.overlay}
             />
           </ChartBlock>
         )}

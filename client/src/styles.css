@@ -291,11 +291,23 @@ aside {
 .chart-card h4 { margin: 0 0 4px; font-size: 13px; font-weight: 600; }
 .chart { position: relative; }
 .chart-label { position: absolute; top: 0; right: 4px; }
+.chart:has(.has-overlay) { padding-top: 16px; }
+.chart-label.has-overlay {
+  left: 0;
+  right: 0;
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  pointer-events: none;
+}
+.chart-label-right { color: #ff9f43; margin-left: auto; text-align: right; white-space: nowrap; }
 .chart-empty { padding: 28px 8px; text-align: center; }
 .chart svg { display: block; }
 .chart .grid { stroke: #2a3948; stroke-width: 1; }
 .chart .tick { fill: #93a4b5; font-size: 10px; }
-.chart-legend { display: flex; gap: 12px; font-size: 11px; color: var(--muted); }
+.chart .tick-overlay { fill: #ff9f43; }
+.chart .now-label { stroke: #121a21; stroke-width: 3px; paint-order: stroke; }
+.chart-legend { display: flex; flex-wrap: wrap; gap: 8px 12px; font-size: 11px; color: var(--muted); }
 .chart-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; }
 .forecast-swatch { background: transparent !important; border: 1.5px dashed var(--muted); }
 

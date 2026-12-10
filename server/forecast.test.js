@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import test from 'node:test'
+import { forecastAccumSeries } from '../client/src/snow.js'
 import { decodeGrib, gridIndex } from './grib2.js'
 import {
   CHECK_INTERVAL_MS,
@@ -160,6 +161,35 @@ test('forecast payload exposes model, run, and the four snow windows', () => {
   assert.equal(detailed.series[0].id, 'nwac:43')
   assert.equal(detailed.series[0].points.length, 384)
   assert.deepEqual(Object.keys(detailed.stations[0]).sort(), ['id', 'partial', 'snow10d', 'snow24', 'snow48', 'snow7d'])
+})
+
+test('the cumulative forecast line matches the map totals at 24h, 48h, 7d, and 10d', () => {
+  const now = Date.parse('2026-12-10T01:00:00Z')
+  const steps = []
+  for (let hour = 1; hour <= 384; hour += 1) {
+    steps.push({ t: now + hour * HOUR_MS, stepMs: HOUR_MS, snowIn: hour % 5 === 0 ? 0 : 0.2 + (hour % 3) * 0.05 })
+  }
+  const payload = describeForecast(
+    { status: 'ready', runTime: now - 6 * HOUR_MS, fetchedAt: now, stations: { 'nwac:42': steps } },
+    ['nwac:42'],
+    now,
+  )
+  const series = forecastAccumSeries(steps, now)
+  assert.equal(series[0].t, now)
+  assert.equal(series[0].forecastAccumIn, 0)
+  const row = payload.stations[0]
+  for (const [key, hours] of [
+    ['snow24', 24],
+    ['snow48', 48],
+    ['snow7d', 168],
+    ['snow10d', 240],
+  ]) {
+    const point = series.find((item) => item.t === now + hours * HOUR_MS)
+    assert.ok(point, key)
+    const rounded = Math.round(point.forecastAccumIn * 100) / 100
+    assert.equal(rounded, row[key], key)
+    assert.equal(rounded, Math.round(accumulateSnow(steps, now, hours * HOUR_MS).value * 100) / 100)
+  }
 })
 
 test('the forecast route is served beside the existing API', () => {
