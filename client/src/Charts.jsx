@@ -24,9 +24,28 @@ function formatTickValue(value) {
   return String(Math.round(value * 10) / 10).replace(/\.0$/, '')
 }
 
+export function nearestChartPoint(points, xOf, localX, maxDistance = 40) {
+  let best = null
+  let bestDist = Infinity
+  for (const point of points || []) {
+    const dist = Math.abs(xOf(point.t) - localX)
+    if (dist < bestDist) {
+      bestDist = dist
+      best = point
+    }
+  }
+  if (!best || bestDist > maxDistance) return null
+  return best
+}
+
 export function TimeChart({ points, kind = 'line', series, yLabel, min, max, ticks, tickFormat, range, now }) {
   const ref = useRef(null)
-  const [width, setWidth] = useState(640)
+  const svgRef = useRef(null)
+  const [tip, setTip] = useState(null)
+  const [width, setWidth] = useState(() => {
+    if (typeof window === 'undefined') return 640
+    return Math.max(160, Math.min(640, window.innerWidth - 48))
+  })
 
   useEffect(() => {
     const element = ref.current
@@ -55,7 +74,7 @@ export function TimeChart({ points, kind = 'line', series, yLabel, min, max, tic
   }
 
   const height = 176
-  const pad = { l: 40, r: 12, t: 12, b: 26 }
+  const pad = { l: width < 420 ? 34 : 40, r: width < 420 ? 26 : 12, t: 12, b: 28 }
   const plotW = Math.max(20, width - pad.l - pad.r)
   const plotH = height - pad.t - pad.b
   let low = min != null ? min : Math.min(...values)
@@ -103,10 +122,41 @@ export function TimeChart({ points, kind = 'line', series, yLabel, min, max, tic
   const spanHours = (t1 - t0) / 3600000
   const tickRange = spanHours > 72 ? '7d' : spanHours > 30 ? '3d' : range || '24h'
 
+  function showTip(event) {
+    const svg = svgRef.current
+    if (!svg) return
+    const bounds = svg.getBoundingClientRect()
+    if (!bounds.width) return
+    const localX = ((event.clientX - bounds.left) / bounds.width) * width
+    const point = nearestChartPoint(points, x, localX)
+    if (!point) {
+      setTip(null)
+      return
+    }
+    const bits = series
+      .map((item) => {
+        const value = point[item.key]
+        if (value == null || !Number.isFinite(value)) return null
+        return `${item.label} ${formatTickValue(value)}${point.forecast ? ' forecast' : ''}`
+      })
+      .filter(Boolean)
+    setTip(`${fmtTick(point.t, tickRange)} · ${bits.join(' · ')}`)
+  }
+
   return (
     <div className="chart" ref={ref}>
       <div className="chart-label">{yLabel}</div>
-      <svg viewBox={`0 0 ${width} ${height}`} width="100%" height={height} role="img" aria-label={yLabel}>
+      <svg
+        ref={svgRef}
+        viewBox={`0 0 ${width} ${height}`}
+        width="100%"
+        height={height}
+        role="img"
+        aria-label={yLabel}
+        onPointerDown={showTip}
+        onPointerMove={showTip}
+        onPointerLeave={() => setTip(null)}
+      >
         {yTicks.map((tick) => (
           <g key={tick}>
             <line x1={pad.l} x2={width - pad.r} y1={y(tick)} y2={y(tick)} className="grid" />
@@ -194,6 +244,7 @@ export function TimeChart({ points, kind = 'line', series, yLabel, min, max, tic
           </span>
         )}
       </div>
+      {tip && <p className="chart-tip">{tip}</p>}
     </div>
   )
 }

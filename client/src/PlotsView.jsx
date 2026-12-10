@@ -160,7 +160,7 @@ function StationPlot({ station, row, forecastRow, metrics, range, onRemove }) {
   )
 }
 
-export default function PlotsView({ stations, selected, seriesById, forecastById, metrics, range, onToggle, onRange, onMetrics, limitMsg }) {
+export default function PlotsView({ stations, selected, seriesById, forecastById, metrics, range, onToggle, onRange, onMetrics, limitMsg, compact = false }) {
   const [query, setQuery] = useState('')
   const list = stations.filter((station) => matchesQuery(station, query))
   const rangeMeta = RANGES.find((item) => item.id === range) || RANGES[2]
@@ -168,7 +168,7 @@ export default function PlotsView({ stations, selected, seriesById, forecastById
 
   return (
     <div className="plots" data-testid="plots-view">
-      <aside>
+      {!compact && <aside>
         <label className="field">
           <span>Stations</span>
           <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search the catalog" />
@@ -193,9 +193,9 @@ export default function PlotsView({ stations, selected, seriesById, forecastById
             </li>
           ))}
         </ul>
-      </aside>
+      </aside>}
       <div className="plot-column">
-        <div className="plot-toolbar">
+        {!compact && <div className="plot-toolbar">
           <div className="segmented" role="group" aria-label="Time range">
             {RANGES.map((item) => (
               <button key={item.id} type="button" aria-pressed={item.id === range} onClick={() => onRange(item.id)}>
@@ -210,7 +210,7 @@ export default function PlotsView({ stations, selected, seriesById, forecastById
               </button>
             ))}
           </div>
-        </div>
+        </div>}
         {!selected.length && <p className="chart-empty">Select stations from the list or the map.</p>}
         {selected.map((id) => (
           <StationPlot

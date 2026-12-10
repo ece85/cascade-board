@@ -21,7 +21,7 @@ function FlyTo({ target }) {
   return null
 }
 
-function StationLayer({ stations, summary, forecastById, stat, selected, onToggle, zoomLabels }) {
+function StationLayer({ stations, summary, forecastById, stat, selected, onToggle, zoomLabels, compact }) {
   const map = useMap()
   const [zoom, setZoom] = useState(map.getZoom())
   const [bounds, setBounds] = useState(map.getBounds())
@@ -68,7 +68,7 @@ function StationLayer({ stations, summary, forecastById, stat, selected, onToggl
             {label}
           </Tooltip>
         )}
-        <Popup>
+        <Popup maxWidth={compact ? 260 : 300} autoPanPadding={[16, 24]}>
           <div className="popup">
             <strong>{station.name}</strong>
             <div className="popup-meta">
@@ -127,7 +127,7 @@ function StationLayer({ stations, summary, forecastById, stat, selected, onToggl
                 {note}
               </p>
             ))}
-            <button type="button" onClick={() => onToggle(station.id)}>
+            <button type="button" className="popup-action" onClick={() => onToggle(station.id)}>
               {chosen ? 'Remove from plots' : 'Add to plots'}
             </button>
           </div>
@@ -137,7 +137,7 @@ function StationLayer({ stations, summary, forecastById, stat, selected, onToggl
   })
 }
 
-export default function MapView({ active, stations, summary, forecast, stat, basemap, selected, onToggle, onStat, onBasemap, search, onSearch, flyTarget }) {
+export default function MapView({ active, stations, summary, forecast, stat, basemap, selected, onToggle, onStat, onBasemap, search, onSearch, flyTarget, compact = false }) {
   const placed = useMemo(() => withDisplayCoords(stations), [stations])
   const forecastById = useMemo(() => {
     const map = {}
@@ -147,10 +147,11 @@ export default function MapView({ active, stations, summary, forecast, stat, bas
   const layer = basemapById(basemap)
   const cap = statCap(stat)
   const forecastStat = stat.startsWith('fcst')
+  const [legendOpen, setLegendOpen] = useState(false)
 
   return (
     <div className="map-wrap" data-testid="map-view" data-stations={stations.length} data-basemap={layer.id} data-stat={stat}>
-      <MapContainer center={[46.85, -121.7]} zoom={7} minZoom={5} maxZoom={16} zoomControl={false} className="map">
+      <MapContainer center={[46.85, -121.7]} zoom={7} minZoom={5} maxZoom={16} zoomControl={false} preferCanvas={compact} className="map">
         <TileLayer key={layer.id} {...tileLayerProps(layer.id)} />
         <ZoomControl position="bottomright" />
         <ScaleControl position="bottomleft" imperial metric={false} />
@@ -163,7 +164,8 @@ export default function MapView({ active, stations, summary, forecast, stat, bas
           stat={stat}
           selected={selected}
           onToggle={onToggle}
-          zoomLabels
+          zoomLabels={!compact}
+          compact={compact}
         />
       </MapContainer>
       <div className="overlay">
@@ -201,6 +203,23 @@ export default function MapView({ active, stations, summary, forecast, stat, bas
             ? 'Inches of GFS 0.25° snow at the nearest grid cell. Gray means that forecast is not in yet.'
             : 'Gray pins have no reading for this stat. A tilde means new snow is estimated. Labels appear as you zoom in.'}
         </p>
+      </div>
+      <div className="legend-chip">
+        <button type="button" aria-expanded={legendOpen} onClick={() => setLegendOpen((open) => !open)}>
+          {legendOpen ? 'Hide legend' : 'Legend'}
+        </button>
+        {legendOpen && (
+          <div className="legend-pop">
+            <div className="ramp">
+              <span>0</span>
+              <i />
+              <span>{cap}+ in</span>
+            </div>
+            <p className="overlay-note">
+              {forecastStat ? 'Inches of GFS 0.25° snow. Gray means the forecast is not in yet.' : 'Gray has no reading. A tilde means estimated new snow.'}
+            </p>
+          </div>
+        )}
       </div>
     </div>
   )

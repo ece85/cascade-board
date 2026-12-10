@@ -341,3 +341,171 @@ aside {
   .chart-grid { grid-template-columns: 1fr; }
   .brand { min-width: 0; }
 }
+
+html, body, #root { max-width: 100%; overflow: hidden; }
+body { overscroll-behavior: none; }
+main, .view, .map-layout, .plot-column, .panel, .chart-card, .chart { min-width: 0; max-width: 100%; }
+.table-wrap { max-width: 100%; -webkit-overflow-scrolling: touch; }
+.chart svg { max-width: 100%; touch-action: pan-y; }
+.leaflet-container { touch-action: none; }
+.chart-tip {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  top: 22px;
+  z-index: 2;
+  margin: 0;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: rgba(16, 22, 28, 0.94);
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.35;
+  pointer-events: none;
+}
+.legend-chip { display: none; }
+
+.app.is-compact {
+  padding-bottom: calc(52px + env(safe-area-inset-bottom));
+}
+.app.is-compact .top {
+  gap: 8px;
+  padding: 8px 12px;
+  padding-top: max(8px, env(safe-area-inset-top));
+  padding-left: max(12px, env(safe-area-inset-left));
+  padding-right: max(12px, env(safe-area-inset-right));
+}
+.app.is-compact .desktop-only,
+.app.is-compact .live-line,
+.app.is-compact .overlay { display: none; }
+.app.is-compact .brand h1 { font-size: 18px; }
+.app.is-compact .brand p { display: none; }
+.app.is-compact .status { min-width: 0; gap: 6px; }
+.app.is-compact .top button,
+.app.is-compact .popup-action,
+.app.is-compact .sheet button,
+.app.is-compact .tabbar button,
+.app.is-compact .field input,
+.app.is-compact .field select,
+.app.is-compact .legend-chip > button,
+.app.is-compact .station-list label {
+  min-height: 44px;
+}
+.app.is-compact .field input,
+.app.is-compact .field select { font-size: 16px; }
+.app.is-compact .popup-action { width: 100%; font-size: 16px; }
+.app.is-compact .leaflet-popup-content {
+  margin: 12px 14px 14px;
+  min-width: 0;
+  max-width: calc(100vw - 72px);
+}
+.app.is-compact .popup dd { font-size: 15px; }
+.app.is-compact .leaflet-container a.leaflet-popup-close-button {
+  width: 44px;
+  height: 44px;
+  font-size: 24px;
+  line-height: 40px;
+}
+.app.is-compact .leaflet-control-zoom a {
+  width: 44px;
+  height: 44px;
+  line-height: 44px;
+  font-size: 20px;
+}
+.app.is-compact .leaflet-control-attribution {
+  font-size: 9px;
+  line-height: 1.25;
+  max-width: min(52vw, 200px);
+  max-height: 52px;
+  overflow: hidden;
+}
+.app.is-compact .legend-chip {
+  display: grid;
+  position: absolute;
+  z-index: 500;
+  top: 8px;
+  right: max(8px, env(safe-area-inset-right));
+  width: min(220px, calc(100% - 16px));
+  gap: 6px;
+  justify-items: end;
+}
+.app.is-compact .legend-pop {
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: rgba(16, 22, 28, 0.94);
+}
+.app.is-compact .plots {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+.app.is-compact .chart-grid { grid-template-columns: minmax(0, 1fr); }
+.app.is-compact .plot-column {
+  padding: 10px 12px 20px;
+  padding-left: max(12px, env(safe-area-inset-left));
+  padding-right: max(12px, env(safe-area-inset-right));
+}
+.app.is-compact .panel h3 { font-size: 20px; }
+.app.is-compact .panel header { flex-wrap: wrap; }
+.app.is-compact .panel header button { min-height: 44px; }
+.app.is-compact .chart .tick { font-size: 11px; }
+.app.is-compact .station-list label { align-items: center; padding: 8px 4px; }
+.app.is-compact .station-list input,
+.app.is-compact .table-wrap input { width: 22px; height: 22px; }
+.app.is-compact .sheet-stations { max-height: 240px; }
+.app.is-compact .table-wrap th button { min-height: 44px; }
+
+.tabbar { display: none; }
+.app.is-compact .tabbar {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  position: fixed;
+  z-index: 800;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(16, 22, 28, 0.96);
+  border-top: 1px solid var(--line);
+  padding-bottom: env(safe-area-inset-bottom);
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+}
+.app.is-compact .tabbar button {
+  border-radius: 0;
+  border: 0;
+  background: transparent;
+  min-height: 52px;
+}
+.app.is-compact .tabbar button[aria-pressed="true"],
+.app.is-compact .tabbar button[aria-expanded="true"] {
+  color: var(--accent);
+  background: #1c2b27;
+}
+
+.sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 790;
+  background: rgba(0, 0, 0, 0.45);
+  display: flex;
+  align-items: flex-end;
+}
+.sheet {
+  width: 100%;
+  max-width: 100vw;
+  max-height: min(78dvh, calc(100dvh - 88px - env(safe-area-inset-bottom)));
+  overflow: auto;
+  margin-bottom: calc(52px + env(safe-area-inset-bottom));
+  padding: 12px 14px 16px;
+  padding-left: max(14px, env(safe-area-inset-left));
+  padding-right: max(14px, env(safe-area-inset-right));
+  border: 1px solid var(--line);
+  border-radius: 16px 16px 0 0;
+  background: var(--bg-2);
+  display: grid;
+  gap: 10px;
+}
+.sheet-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.sheet .segmented, .sheet .metric-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.sheet .segmented button, .sheet .metric-row button { width: auto; flex: 1 1 auto; border-radius: 999px; }

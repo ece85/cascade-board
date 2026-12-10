@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
 import 'leaflet/dist/leaflet.css'
+import ControlSheet from './ControlSheet'
 import MapView from './MapView'
 import PlotsView from './PlotsView'
 import StationTable from './Table'
 import { fmtWhen, hoursFor, matchesQuery } from './format'
+import { compactNow } from './layout'
 import { loadState, persistState } from './state'
 
 export default function App() {
@@ -16,13 +18,24 @@ export default function App() {
   const [forecast, setForecast] = useState(null)
   const [forecastById, setForecastById] = useState({})
   const [search, setSearch] = useState('')
-  const [tableOpen, setTableOpen] = useState(true)
+  const [tableOpen, setTableOpen] = useState(() => !compactNow())
   const [flyTarget, setFlyTarget] = useState(null)
   const [limitMsg, setLimitMsg] = useState('')
+  const [compact, setCompact] = useState(compactNow)
+  const [sheetOpen, setSheetOpen] = useState(false)
 
   useEffect(() => {
     persistState(state)
   }, [state])
+
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return undefined
+    const media = window.matchMedia('(max-width: 900px), (max-height: 520px) and (max-width: 1100px)')
+    const apply = () => setCompact(media.matches)
+    apply()
+    media.addEventListener('change', apply)
+    return () => media.removeEventListener('change', apply)
+  }, [])
 
   useEffect(() => {
     let stop = false
@@ -172,14 +185,19 @@ export default function App() {
     })
   }
 
+  function showView(view) {
+    setSheetOpen(false)
+    patch({ view })
+  }
+
   return (
-    <div className="app">
+    <div className={compact ? 'app is-compact' : 'app'} data-compact={compact ? 'true' : 'false'}>
       <header className="top">
         <div className="brand">
           <h1>Cascade Board</h1>
           <p>Live mountain weather for the Northwest</p>
         </div>
-        <div className="segmented" role="group" aria-label="View">
+        <div className="segmented desktop-only" role="group" aria-label="View">
           <button type="button" aria-pressed={state.view === 'map'} onClick={() => patch({ view: 'map' })}>
             Map
           </button>
@@ -187,7 +205,7 @@ export default function App() {
             Plots ({state.selected.length})
           </button>
         </div>
-        <div className="segmented" role="group" aria-label="Source">
+        <div className="segmented desktop-only" role="group" aria-label="Source">
           {['all', 'nwac', 'snotel'].map((source) => (
             <button key={source} type="button" aria-pressed={state.source === source} onClick={() => patch({ source })}>
               {source === 'all' ? 'All' : source === 'nwac' ? 'NWAC' : 'SNOTEL'}
@@ -195,13 +213,13 @@ export default function App() {
           ))}
         </div>
         <div className="status">
-          <span>
+          <span className="live-line">
             {nwac.length} NWAC · {snotel.length || '…'} SNOTEL
           </span>
-          <span>{describe(summary)}</span>
+          <span className="live-line">{describe(summary)}</span>
           <span>{describeForecast(forecast)}</span>
           {state.view === 'map' && (
-            <button type="button" onClick={() => setTableOpen((open) => !open)}>
+            <button type="button" className="desktop-only" onClick={() => setTableOpen((open) => !open)}>
               {tableOpen ? 'Hide table' : 'Show table'}
             </button>
           )}
@@ -225,6 +243,7 @@ export default function App() {
             stations={visibleStations}
             summary={summary}
             forecast={forecast}
+            compact={compact}
             stat={state.stat}
             basemap={state.basemap}
             selected={selectedSet}
@@ -259,9 +278,47 @@ export default function App() {
             onRange={(range) => patch({ range })}
             onMetrics={toggleMetric}
             limitMsg={limitMsg}
+            compact={compact}
           />
         </div>
       </main>
+      {compact && (
+        <nav className="tabbar" aria-label="Mobile views" data-testid="mobile-tabbar">
+          <button type="button" aria-pressed={state.view === 'map'} onClick={() => showView('map')}>
+            Map
+          </button>
+          <button type="button" aria-pressed={state.view === 'plots'} onClick={() => showView('plots')}>
+            Plots ({state.selected.length})
+          </button>
+          <button type="button" aria-expanded={sheetOpen} onClick={() => setSheetOpen((open) => !open)}>
+            Controls
+          </button>
+        </nav>
+      )}
+      {compact && (
+        <ControlSheet
+          open={sheetOpen}
+          onClose={() => setSheetOpen(false)}
+          source={state.source}
+          onSource={(source) => patch({ source })}
+          stat={state.stat}
+          onStat={(stat) => patch({ stat })}
+          basemap={state.basemap}
+          onBasemap={(basemap) => patch({ basemap })}
+          range={state.range}
+          onRange={(range) => patch({ range })}
+          metrics={state.metrics}
+          onMetrics={toggleMetric}
+          stations={stations}
+          search={search}
+          onSearch={setSearch}
+          selected={state.selected}
+          onToggle={toggle}
+          limitMsg={limitMsg}
+          tableOpen={tableOpen}
+          onTable={() => setTableOpen((open) => !open)}
+        />
+      )}
     </div>
   )
 }

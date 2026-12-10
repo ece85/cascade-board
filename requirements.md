@@ -86,3 +86,14 @@ Cascade Board is a public mountain-weather dashboard for a skier in the Pacific 
 8.8. On the plots, forecast values continue the observed new-snow, precipitation, temperature, wind, and wind-direction traces. Forecast segments are dashed, forecast bars are lighter, and a "now" marker splits the past from the forecast. A line under the station name gives the 24h / 48h / 7d / 10d snow totals. Freezing level is drawn when the run includes it.
 8.9. The header shows the model run's init time in Pacific time.
 8.10. GFS runs every 6 hours. The server keeps the parsed run in memory and in `server/cache`, and about once an hour it looks for a newer complete run (the 384-hour file is published). It does not download the same run again. Requests are batched, a few at a time, with a short gap. The cache is not the source of truth: a fresh process fetches the current run again.
+
+## 9. Phones and tablets
+
+9.1. The page sets `viewport-fit=cover` so layout can use the full screen, and it pads the header, controls, and tab bar with `safe-area-inset` for the notch and the home indicator.
+9.2. A window up to 900px wide, and a short landscape phone (height up to 520px and width up to 1100px), uses the phone layout. Wider desktop windows keep the header, map overlay, station table, and side-by-side plots.
+9.3. On that phone layout, Map and Plots switch from a bottom tab bar. Station source, the map stat (observed and forecast 24h, 48h, 7d, and 10d), the base map, the time range, the plot metrics, and the station picker live in a controls sheet. Touch targets there are at least 44px.
+9.4. The map fills the space above the tab bar. Its legend is a compact control that opens and closes. Pinch-zoom and pan stay on the map; the page itself does not scroll.
+9.5. A station popup stays on screen, and Add to plots is a 44px target. Pins are drawn on a canvas when the phone layout is on, and value labels wait until a closer zoom, so the full catalog stays responsive.
+9.6. Plots are one station after another, full width. Charts follow the container size, including a rotation. A touch or pointer on a chart shows the time and values. Forecast segments stay dashed.
+9.7. Nothing scrolls the page sideways. The station table scrolls inside its own box.
+9.8. A web app manifest and home-screen icon let the board be added to a phone's home screen. It opens standalone.
