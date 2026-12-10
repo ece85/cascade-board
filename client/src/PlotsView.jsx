@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import AvalancheSection, { PlotSummary } from './Avalanche'
 import { TimeChart } from './Charts'
 import { METRICS, RANGES, fmtNum, fmtWhen, matchesQuery, withForecast } from './format'
 import { applyForecastAccum } from './snow'
@@ -26,58 +27,50 @@ function ChartBlock({ title, children }) {
   )
 }
 
-function StationPlot({ station, row, forecastRow, metrics, range, onRemove }) {
+function StationPlot({ station, row, forecastRow, avalanche, metrics, range, open, onToggleOpen, onRemove }) {
+  const id = row?.id || station?.id
+  const name = row?.name || station?.name || 'Loading station…'
+  const place = station || row
   const ready = row && row.hours === range.hours
-  if (!ready) {
-    return (
-      <article className="panel" data-testid="plot-panel" data-station={station?.id || row?.id}>
-        <header>
-          <h3>{station?.name || 'Loading station…'}</h3>
-        </header>
-        <p className="chart-empty">Fetching live observations.</p>
-      </article>
-    )
-  }
-  if (row.error) {
-    return (
-      <article className="panel" data-testid="plot-panel" data-station={row.id}>
-        <header>
-          <h3>{row.name || station?.name || row.id}</h3>
-          <button type="button" onClick={() => onRemove(row.id)}>
-            Remove
-          </button>
-        </header>
-        <p className="warn">{row.error}</p>
-      </article>
-    )
-  }
   const now = Date.now()
-  const points = applyForecastAccum(withForecast(row.points, forecastRow?.points, now), forecastRow?.points, now)
+  const points = ready && !row.error ? applyForecastAccum(withForecast(row.points, forecastRow?.points, now), forecastRow?.points, now) : []
   const totals = forecastRow?.totals
   return (
-    <article className="panel" data-testid="plot-panel" data-station={row.id}>
-      <header>
-        <div>
-          <h3>{row.name}</h3>
-          <p className="panel-meta">
-            <span className={`badge ${row.source}`}>{row.source}</span>
-            {row.elevationFt != null && <span>{fmtNum(row.elevationFt, 0)} ft</span>}
-            {row.state && <span>{row.state}</span>}
-            {row.archived && <span className="badge archive">archived</span>}
-            <span>as of {fmtWhen(row.points?.at(-1)?.t)}</span>
-            {row.stale && <span>cached</span>}
-          </p>
-        </div>
-        <button type="button" onClick={() => onRemove(row.id)}>
+    <article className="panel" data-testid="plot-panel" data-station={id} data-open={open ? 'true' : 'false'}>
+      <header className="plot-head">
+        <button type="button" className="plot-fold-toggle" aria-expanded={open ? 'true' : 'false'} onClick={() => onToggleOpen(id)}>
+          <span className="chevron" aria-hidden="true">
+            {open ? '▾' : '▸'}
+          </span>
+          <span className="plot-head-text">
+            <h3>{name}</h3>
+            <PlotSummary avalanche={avalanche} station={place} snow24={totals?.snow24} />
+          </span>
+        </button>
+        <button type="button" onClick={() => onRemove(id)}>
           Remove
         </button>
       </header>
-      {totals && (
-        <p className="note">
-          GFS 0.25° snow {fmtNum(totals.snow24)} / {fmtNum(totals.snow48)} / {fmtNum(totals.snow7d)} / {fmtNum(totals.snow10d)} in over the next 24h / 48h / 7d / 10d
-          {forecastRow.runTime ? ` · init ${fmtWhen(forecastRow.runTime)}` : ''}
-        </p>
-      )}
+      {open && (
+        <div className="plot-body">
+          {!ready && <p className="chart-empty">Fetching live observations.</p>}
+          {ready && row.error && <p className="warn">{row.error}</p>}
+          {ready && !row.error && (
+            <>
+              <p className="panel-meta">
+                <span className={`badge ${row.source}`}>{row.source}</span>
+                {row.elevationFt != null && <span>{fmtNum(row.elevationFt, 0)} ft</span>}
+                {row.state && <span>{row.state}</span>}
+                {row.archived && <span className="badge archive">archived</span>}
+                <span>as of {fmtWhen(row.points?.at(-1)?.t)}</span>
+                {row.stale && <span>cached</span>}
+              </p>
+              {totals && (
+                <p className="note">
+                  GFS 0.25° snow {fmtNum(totals.snow24)} / {fmtNum(totals.snow48)} / {fmtNum(totals.snow7d)} / {fmtNum(totals.snow10d)} in over the next 24h / 48h / 7d / 10d
+                  {forecastRow.runTime ? ` · init ${fmtWhen(forecastRow.runTime)}` : ''}
+                </p>
+              )}
       {row.notes?.map((note) => (
         <p key={note} className="note">
           {note}
@@ -171,12 +164,32 @@ function StationPlot({ station, row, forecastRow, metrics, range, onRemove }) {
             )}
           </ChartBlock>
         )}
-      </div>
+              </div>
+            </>
+          )}
+          <AvalancheSection avalanche={avalanche} station={place} />
+        </div>
+      )}
     </article>
   )
 }
 
-export default function PlotsView({ stations, selected, seriesById, forecastById, metrics, range, onToggle, onRange, onMetrics, limitMsg, compact = false }) {
+export default function PlotsView({
+  stations,
+  selected,
+  seriesById,
+  forecastById,
+  avalanche,
+  open = [],
+  metrics,
+  range,
+  onToggle,
+  onRange,
+  onMetrics,
+  onOpen,
+  limitMsg,
+  compact = false,
+}) {
   const [query, setQuery] = useState('')
   const list = stations.filter((station) => matchesQuery(station, query))
   const rangeMeta = RANGES.find((item) => item.id === range) || RANGES[2]
@@ -211,6 +224,14 @@ export default function PlotsView({ stations, selected, seriesById, forecastById
         </ul>
       </aside>}
       <div className="plot-column">
+        <div className="fold-bar" role="group" aria-label="Plot panels">
+          <button type="button" onClick={() => onOpen?.(selected)}>
+            Expand all
+          </button>
+          <button type="button" onClick={() => onOpen?.([])}>
+            Collapse all
+          </button>
+        </div>
         {!compact && <div className="plot-toolbar">
           <div className="segmented" role="group" aria-label="Time range">
             {RANGES.map((item) => (
@@ -234,8 +255,14 @@ export default function PlotsView({ stations, selected, seriesById, forecastById
             station={byId.get(id)}
             row={seriesById[id]}
             forecastRow={forecastById?.[id]}
+            avalanche={avalanche}
             metrics={metrics}
             range={rangeMeta}
+            open={open.includes(id)}
+            onToggleOpen={(stationId) => {
+              if (!onOpen) return
+              onOpen(open.includes(stationId) ? open.filter((item) => item !== stationId) : [...open, stationId].slice(0, 8))
+            }}
             onRemove={onToggle}
           />
         ))}

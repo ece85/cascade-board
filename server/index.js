@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url'
 import express from 'express'
 import { listSeries, readJson, seriesFile } from './cache.js'
 import { projectWindow, summarize } from './derive.js'
+import { bustAvalanche, avalanchePayload, startAvalanche } from './avalanche.js'
 import { bustForecast, forecastPayload, startForecast } from './forecast.js'
 import { getNwacStations } from './nwac.js'
 import { bustSeriesCache, loadSeries } from './series.js'
@@ -183,7 +184,12 @@ app.post('/api/refresh', (_req, res) => {
   bustSeriesCache()
   startJob()
   bustForecast()
+  bustAvalanche()
   res.json({ ok: true })
+})
+
+app.get('/api/avalanche', (_req, res) => {
+  res.json(avalanchePayload())
 })
 
 app.get('/api/forecast', (req, res) => {
@@ -260,6 +266,7 @@ const port = Number(process.env.PORT) || 8787
 app.listen(port, '0.0.0.0', () => {
   console.log(`Cascade Board listening on http://127.0.0.1:${port}`)
   startJob()
+  startAvalanche()
   startForecast(async () => {
     const [nwac, snotel] = await Promise.all([getNwacStations(), getSnotelStations()])
     remember(nwac)

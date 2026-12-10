@@ -14,7 +14,7 @@ Cascade Board is a public mountain-weather dashboard for a skier in the Pacific 
 1.8. SNOTEL has no snow board. New snow is the rise in `SNWD` and is always estimated. SWE is `WTEQ`.
 1.9. Precipitation on both networks is the running sum of hourly increments inside the selected window. SNOTEL increments come from the `PREC` accumulator, ignoring tiny negative noise.
 1.10. Convert AWDB timestamps with the station `dataTimeZone` offset. Around daylight-saving changes that offset can be an hour off if NRCS is publishing standard time.
-1.11. This is station weather, not an avalanche forecast.
+1.11. Station weather and the avalanche forecast are separate. The avalanche forecast is NWAC's product, documented in section 10, and it is not derived from these station observations.
 
 ## 2. Map
 
@@ -22,7 +22,7 @@ Cascade Board is a public mountain-weather dashboard for a skier in the Pacific 
 2.2. Pins sit on station coordinates. Stations that share a coordinate are nudged apart so each pin stays clickable.
 2.3. The user chooses the pin stat: total new snow over the past 7 days (the default), new snow over the past 24 hours, total snow depth, or forecast snowfall over the next 24 hours, 48 hours, 7 days, or 10 days. Forecast stats are defined in section 8.
 2.4. Pins are colored on a scale for that stat. Gray means there is no reading. A tilde means the new-snow value is estimated. Value labels appear as the user zooms in.
-2.5. Clicking a pin adds or removes that station from the plots. The popup also shows depth, 24-hour new snow, 7-day new snow, temperature, wind, and the observation time.
+2.5. Clicking a pin opens a popup with depth, 24-hour new snow, 7-day new snow, temperature, wind, the observation time, and the forecast snow totals. Add to plots and Remove from plots are buttons in that popup.
 2.6. A search box filters the pins and the table by station name and related text.
 2.7. The table under the map lists the same stations and sorts by any column (name, source, elevation, depth, 24-hour snow, 7-day snow, temperature, wind, time). Choosing a row flies the map to that station. The table can be hidden.
 2.8. The header shows how many NWAC and SNOTEL stations are loaded and how far the live refresh has gotten. Pins color in as each station finishes.
@@ -51,9 +51,9 @@ Cascade Board is a public mountain-weather dashboard for a skier in the Pacific 
 
 ## 5. State
 
-5.1. The view (map or plots), source filter, plot range, metrics, station selection, map stat (including the forecast windows), and basemap persist in the URL and in `localStorage`.
+5.1. The view (map or plots), source filter, plot range, metrics, station selection, map stat (including the forecast windows), basemap, and which plot panels are expanded persist in the URL and in `localStorage`. The expanded set is the `open` query parameter, a comma-separated list of station ids.
 5.2. When the URL contains any of those fields, the URL is the source of truth and omitted fields use the defaults. Otherwise the saved local state is used. Broken local storage is ignored.
-5.3. At most eight station ids are kept. Unknown metric ids are dropped. Unknown view, source, range, stat, or basemap values fall back to the defaults.
+5.3. At most eight station ids are kept, and at most eight expanded panel ids. Unknown metric ids are dropped. Unknown view, source, range, stat, or basemap values fall back to the defaults. A missing `open` value means every plot panel is collapsed.
 5.4. There is no viewer account. Anyone with the link sees the same selection.
 
 ## 6. Live data and caching
@@ -64,7 +64,7 @@ Cascade Board is a public mountain-weather dashboard for a skier in the Pacific 
 6.4. Observations are fresh for 15 minutes. A plot may show a cache up to 6 hours old while a refresh is in flight, and that response is marked stale.
 6.5. NWAC series requests run with concurrency 8. SNOTEL series requests run with concurrency 4, because AWDB is slow and sometimes drops requests. Failed fetches are retried. A failed station stays gray until the next refresh.
 6.6. Disk cache lives in `server/cache/` and is gitignored. Refresh clears the fresh window and walks both catalogs again.
-6.7. The API exposes `GET /api/health`, `GET /api/stations`, `GET /api/summary`, `GET /api/series`, `GET /api/forecast`, and `POST /api/refresh`. API responses are not stored by the browser. The built client is served from `dist`, with the index document for non-API routes.
+6.7. The API exposes `GET /api/health`, `GET /api/stations`, `GET /api/summary`, `GET /api/series`, `GET /api/forecast`, `GET /api/avalanche`, and `POST /api/refresh`. API responses are not stored by the browser. The built client is served from `dist`, with the index document for non-API routes. Refresh also asks the avalanche cache to load again.
 
 ## 7. Hosting
 
@@ -98,3 +98,19 @@ Cascade Board is a public mountain-weather dashboard for a skier in the Pacific 
 9.6. Plots are one station after another, full width. Charts follow the container size, including a rotation. A touch or pointer on a chart shows the time and values, including forecast accumulated snow when that line is drawn. Forecast segments stay dashed. The accumulated-snow axis stays inside the chart.
 9.7. Nothing scrolls the page sideways. The station table scrolls inside its own box.
 9.8. A web app manifest and home-screen icon let the board be added to a phone's home screen. It opens standalone.
+
+## 10. Avalanche forecast
+
+10.1. Every plot location can show the Northwest Avalanche Center avalanche forecast. The data comes from the public avalanche.org API that NWAC's site uses: `GET /v2/public/products/map-layer/NWAC` for zone polygons, and `GET /v2/public/products` plus `GET /v2/public/product/{id}` for the forecast product (center `NWAC`).
+10.2. A station is matched to a zone by point-in-polygon on those polygons. If the feed has locations but no polygons, the nearest zone is used. A point outside every polygon, including SNOTEL sites in southern or eastern Oregon, gets the note "No NWAC forecast for this location."
+10.3. The section sits directly under that location's plots. It shows the zone name, the current danger for below, near, and above treeline, tomorrow's bands when the product includes them, the avalanche problems (name, likelihood, size, and elevation band), the bottom line, the issue time and the expiry time in Pacific time, and a link to the full forecast on nwac.us.
+10.4. Danger uses the standard scale: Low green `#55b64f`, Moderate yellow `#f4e500`, Considerable orange `#ff9933`, High red `#e31c23`, Extreme black `#111111`. A missing rating is gray and labeled "No rating". Yellow and orange use dark text.
+10.5. The server caches the zones in memory and in `server/cache`, and refreshes about every 45 minutes. A failed refresh keeps the previous zones and marks them stale. Off-season zones and zones with no danger rating are shown as such, not as a missing location.
+10.6. The text is NWAC's forecast. The board does not rewrite the danger rating. The full product on nwac.us is the one to read before traveling in avalanche terrain.
+
+## 11. Collapsible plots
+
+11.1. Each location in the plots view is one block: its charts and its avalanche section. The block expands and collapses from a header that shows the location name, the current danger rating, and the next-24-hour forecast snow.
+11.2. Expand all and Collapse all sit above the blocks on desktop and on a phone.
+11.3. The expanded set is stored with the rest of the app state (`open` in the URL and in `localStorage`). Sharing a link restores which locations are open. The default is every block collapsed, so many locations can be scanned without a long scroll.
+11.4. On a phone, the header and the Expand all / Collapse all controls are at least 44px tall. Collapsing a block removes its charts and its avalanche section from the page.

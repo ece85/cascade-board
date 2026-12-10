@@ -77,6 +77,17 @@ describe('basemap and view state', () => {
     expect(loadState().basemap).toBe('streets')
     expect(loadState().stat).toBe('depth')
     expect(loadState().selected).toEqual(['nwac:43'])
+    expect(loadState().open).toEqual([])
+    expect(window.location.search).toContain('open=')
+  })
+
+  it('remembers which plot panels are expanded', () => {
+    setSearch('?view=plots&open=nwac:42,snotel:1')
+    expect(loadState().open).toEqual(['nwac:42', 'snotel:1'])
+    const next = { ...DEFAULT_STATE, view: 'plots', open: ['nwac:42'] }
+    persistState(next)
+    expect(loadState().open).toEqual(['nwac:42'])
+    expect(JSON.parse(localStorage.getItem('cascade-board-v1')).open).toEqual(['nwac:42'])
   })
 
   it('keeps a forecast map stat in the URL and localStorage', () => {

@@ -10,6 +10,7 @@ export const DEFAULT_STATE = {
   selected: ['nwac:43', 'nwac:35', 'snotel:804:WA:SNTL'],
   stat: 'snow7d',
   basemap: 'topo',
+  open: [],
 }
 
 const VIEWS = new Set(['map', 'plots'])
@@ -30,6 +31,12 @@ function cleanSelected(value) {
   return list.map((item) => String(item).trim()).filter(Boolean).slice(0, 8)
 }
 
+function cleanOpen(value) {
+  if (value == null) return []
+  const list = Array.isArray(value) ? value : String(value).split(',')
+  return [...new Set(list.map((item) => String(item).trim()).filter(Boolean))].slice(0, 8)
+}
+
 function decode(params) {
   return {
     view: VIEWS.has(params.get('view')) ? params.get('view') : DEFAULT_STATE.view,
@@ -39,12 +46,13 @@ function decode(params) {
     selected: params.has('s') ? cleanSelected(params.get('s')) : DEFAULT_STATE.selected,
     stat: STATS.has(params.get('stat')) ? params.get('stat') : DEFAULT_STATE.stat,
     basemap: BASEMAPS.has(params.get('b')) ? params.get('b') : DEFAULT_STATE.basemap,
+    open: params.has('open') ? cleanOpen(params.get('open')) : DEFAULT_STATE.open,
   }
 }
 
 export function loadState() {
   const params = new URLSearchParams(window.location.search)
-  if (['view', 'src', 'r', 'm', 's', 'stat', 'b'].some((key) => params.has(key))) return decode(params)
+  if (['view', 'src', 'r', 'm', 's', 'stat', 'b', 'open'].some((key) => params.has(key))) return decode(params)
   try {
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null')
     if (saved && typeof saved === 'object') {
@@ -58,6 +66,7 @@ export function loadState() {
         basemap: BASEMAPS.has(saved.basemap) ? saved.basemap : DEFAULT_STATE.basemap,
         metrics: cleanMetrics(saved.metrics || DEFAULT_STATE.metrics),
         selected: cleanSelected(saved.selected || DEFAULT_STATE.selected),
+        open: cleanOpen(saved.open),
       }
     }
   } catch {
@@ -75,6 +84,7 @@ export function persistState(state) {
   params.set('s', state.selected.join(','))
   params.set('stat', state.stat)
   params.set('b', state.basemap)
+  params.set('open', (state.open || []).join(','))
   const next = `${window.location.pathname}?${params.toString()}`
   const current = `${window.location.pathname}${window.location.search}`
   if (next !== current) window.history.replaceState(null, '', next)

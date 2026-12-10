@@ -17,6 +17,7 @@ export default function App() {
   const [seriesById, setSeriesById] = useState({})
   const [forecast, setForecast] = useState(null)
   const [forecastById, setForecastById] = useState({})
+  const [avalanche, setAvalanche] = useState(null)
   const [search, setSearch] = useState('')
   const [tableOpen, setTableOpen] = useState(() => !compactNow())
   const [flyTarget, setFlyTarget] = useState(null)
@@ -148,6 +149,26 @@ export default function App() {
     }
   }, [selectedKey, forecast?.runTime, state.selected])
 
+  useEffect(() => {
+    let stop = false
+    let timer
+    async function tick() {
+      try {
+        const response = await fetch('/api/avalanche')
+        const data = await response.json()
+        if (!stop) setAvalanche(data)
+        timer = setTimeout(tick, data?.status === 'ready' ? 5 * 60 * 1000 : 15000)
+      } catch {
+        timer = setTimeout(tick, 20000)
+      }
+    }
+    tick()
+    return () => {
+      stop = true
+      clearTimeout(timer)
+    }
+  }, [])
+
   const stations = useMemo(() => {
     const all = [...nwac, ...snotel]
     if (state.source === 'all') return all
@@ -272,11 +293,14 @@ export default function App() {
             selected={state.selected}
             seriesById={seriesById}
             forecastById={forecastById}
+            avalanche={avalanche}
+            open={state.open}
             metrics={state.metrics}
             range={state.range}
             onToggle={toggle}
             onRange={(range) => patch({ range })}
             onMetrics={toggleMetric}
+            onOpen={(open) => patch({ open })}
             limitMsg={limitMsg}
             compact={compact}
           />

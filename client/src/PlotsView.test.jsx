@@ -1,0 +1,115 @@
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, describe, expect, it } from 'vitest'
+import { useState } from 'react'
+import PlotsView from './PlotsView'
+
+const HOOD = {
+  id: 'nwac:42',
+  name: 'Mt. Hood Meadows - Blue',
+  lat: 45.3436,
+  lon: -121.6723,
+  source: 'nwac',
+  elevationFt: 6540,
+}
+
+const SOUTH = {
+  id: 'snotel:999:OR:SNTL',
+  name: 'Crater Lake',
+  lat: 42.91,
+  lon: -122.14,
+  source: 'snotel',
+  elevationFt: 6800,
+}
+
+const AVALANCHE = {
+  status: 'ready',
+  zones: [
+    {
+      id: 3032,
+      name: 'Mt Hood',
+      url: 'https://nwac.us/forecasts/avalanche/mt-hood',
+      polygon: [
+        [-121.919994, 45.264624],
+        [-121.952013, 45.325994],
+        [-121.931484, 45.36595],
+        [-121.880512, 45.444522],
+        [-121.847304, 45.464642],
+        [-121.803184, 45.479416],
+        [-121.721572, 45.492104],
+        [-121.64348, 45.483903],
+        [-121.521913, 45.457804],
+        [-121.431044, 45.347543],
+        [-121.477011, 45.22791],
+        [-121.556543, 45.205463],
+        [-121.623027, 45.19393],
+        [-121.70355, 45.191587],
+        [-121.857856, 45.229247],
+        [-121.919994, 45.264624],
+      ],
+      offSeason: false,
+      issued: '2026-12-10T02:00:00+00:00',
+      expires: '2026-12-11T02:00:00+00:00',
+      bottomLine: 'Stay off large avalanche paths.',
+      current: { above: 3, near: 2, below: null },
+      tomorrow: { above: 3, near: 3, below: 2 },
+      overall: 3,
+      noRating: false,
+      problems: [{ name: 'Wind Slab', likelihood: 'possible', size: ['1.5', '2.5'], elevations: ['above', 'near'] }],
+    },
+  ],
+}
+
+function Harness({ initial = [] }) {
+  const [open, setOpen] = useState(initial)
+  return (
+    <PlotsView
+      stations={[HOOD, SOUTH]}
+      selected={[HOOD.id, SOUTH.id]}
+      seriesById={{
+        [HOOD.id]: { ...HOOD, hours: 168, points: [], notes: [] },
+        [SOUTH.id]: { ...SOUTH, hours: 168, points: [], notes: [] },
+      }}
+      forecastById={{
+        [HOOD.id]: { totals: { snow24: 6 }, points: [] },
+      }}
+      avalanche={AVALANCHE}
+      open={open}
+      metrics={[]}
+      range="7d"
+      onToggle={() => {}}
+      onRange={() => {}}
+      onMetrics={() => {}}
+      onOpen={setOpen}
+      compact
+    />
+  )
+}
+
+describe('collapsible plot panels', () => {
+  afterEach(() => cleanup())
+
+  it('starts collapsed and expands one location to its avalanche forecast', () => {
+    render(<Harness />)
+    expect(screen.queryByTestId('avy-section')).toBeNull()
+    const hood = screen.getByRole('button', { name: /Mt\. Hood Meadows/ })
+    expect(hood.getAttribute('aria-expanded')).toBe('false')
+    expect(hood.textContent).toMatch(/Considerable/)
+    expect(hood.textContent).toMatch(/24h 6 in/)
+    fireEvent.click(hood)
+    expect(hood.getAttribute('aria-expanded')).toBe('true')
+    expect(screen.getByRole('heading', { name: 'Avalanche forecast' })).toBeTruthy()
+    expect(screen.getByText('Stay off large avalanche paths.')).toBeTruthy()
+    expect(screen.getByText('Wind Slab')).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Full forecast on nwac.us' }).getAttribute('href')).toBe(
+      'https://nwac.us/forecasts/avalanche/mt-hood',
+    )
+    const crater = screen.getByRole('button', { name: /Crater Lake/ })
+    expect(crater.textContent).toMatch(/No NWAC forecast/)
+    fireEvent.click(crater)
+    expect(screen.getByText('No NWAC forecast for this location.')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse all' }))
+    expect(screen.queryByTestId('avy-section')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Expand all' }))
+    expect(screen.getAllByTestId('avy-section')).toHaveLength(2)
+  })
+})

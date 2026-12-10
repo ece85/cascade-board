@@ -256,6 +256,38 @@ aside {
 }
 
 .panel header, .popup { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
+.plot-head { align-items: stretch; }
+.plot-fold-toggle {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  text-align: left;
+  background: transparent;
+  border-radius: 12px;
+  padding: 4px 8px;
+}
+.plot-head-text { min-width: 0; display: grid; gap: 4px; }
+.chevron { width: 16px; margin-top: 4px; color: var(--muted); }
+.plot-summary { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; color: var(--muted); font-size: 13px; }
+.band-dots { display: inline-flex; gap: 3px; }
+.band-dots i { width: 12px; height: 12px; border-radius: 3px; display: block; }
+.danger-pill { border-radius: 999px; padding: 1px 8px; font-size: 12px; font-weight: 650; }
+.fold-bar { display: flex; gap: 8px; margin-bottom: 10px; }
+.avy { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.avy h4 { margin: 0 0 8px; font-size: 15px; }
+.avy-meta { display: flex; flex-wrap: wrap; gap: 6px 12px; margin: 0 0 8px; color: var(--muted); font-size: 13px; }
+.avy-meta strong { color: var(--text); }
+.avy-bands { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.avy-band { border-radius: 10px; padding: 8px; min-height: 44px; display: grid; align-content: center; gap: 2px; }
+.avy-band small { font-size: 10px; letter-spacing: 0.03em; text-transform: uppercase; opacity: 0.85; }
+.avy-band strong { font-size: 13px; line-height: 1.2; }
+.avy-tomorrow, .avy-bottom { margin: 8px 0 0; font-size: 14px; line-height: 1.4; }
+.avy-bottom { white-space: pre-wrap; }
+.avy-problems { margin: 8px 0 0; padding-left: 18px; }
+.avy-problems li { margin: 4px 0; }
+.avy-link { display: inline-flex; align-items: center; min-height: 44px; margin-top: 6px; color: var(--accent); }
 .panel h3 { margin: 0; font-family: Fraunces, Georgia, serif; font-size: 22px; font-weight: 560; }
 .panel-meta { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; align-items: center; }
 
@@ -461,6 +493,8 @@ main, .view, .map-layout, .plot-column, .panel, .chart-card, .chart { min-width:
 .app.is-compact .panel h3 { font-size: 20px; }
 .app.is-compact .panel header { flex-wrap: wrap; }
 .app.is-compact .panel header button { min-height: 44px; }
+.app.is-compact .fold-bar button { min-height: 44px; flex: 1; }
+.app.is-compact .plot-fold-toggle { width: 100%; }
 .app.is-compact .chart .tick { font-size: 11px; }
 .app.is-compact .station-list label { align-items: center; padding: 8px 4px; }
 .app.is-compact .station-list input,
