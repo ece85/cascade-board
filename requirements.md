@@ -13,8 +13,10 @@ Cascade Board is a public mountain-weather dashboard for a skier in the Pacific 
 1.7. Drop one-hour spikes. Reject a depth series that spends the week both near the ground and above 120 inches. Blewett Pass (NWAC station 48) is in that category; its board is still used when the board itself is valid.
 1.8. SNOTEL has no snow board. New snow is the rise in `SNWD` and is always estimated. SWE is `WTEQ`.
 1.9. Precipitation on both networks is the running sum of hourly increments inside the selected window. SNOTEL increments come from the `PREC` accumulator, ignoring tiny negative noise.
-1.10. Convert AWDB timestamps with the station `dataTimeZone` offset. Around daylight-saving changes that offset can be an hour off if NRCS is publishing standard time.
-1.11. Station weather and the avalanche forecast are separate. The avalanche forecast is NWAC's product, documented in section 10, and it is not derived from these station observations.
+1.10. For an NWAC station, each hour also gets a derived snowfall from that hour's own precipitation and air temperature. Below 32°F (0°C), derived snow in inches is the hour's new precipitation in inches times 10. At 32°F and above, the value is 0. A missing temperature or a missing precipitation increment is a gap, not a zero. Celsius temperatures and millimeter or centimeter precipitation are converted to °F and inches before the multiplication. The comparison uses the temperature at the 0.1° resolution shown on the temperature plot.
+1.11. That temperature is the station's own air-temperature sensor. Soil temperature and equipment temperature are not used. NWAC publishes `air_temp` at the station elevation, and the precip gauge is at that same elevation. If a response includes more than one air-temperature series, the series whose sensor elevation is closest to the precip gauge is used. A series with no elevation of its own is treated as mounted at the station elevation. A tie prefers the series named `air_temp`. SNOTEL stations do not get this derived series.
+1.12. Convert AWDB timestamps with the station `dataTimeZone` offset. Around daylight-saving changes that offset can be an hour off if NRCS is publishing standard time.
+1.13. Station weather and the avalanche forecast are separate. The avalanche forecast is NWAC's product, documented in section 10, and it is not derived from these station observations.
 
 ## 2. Map
 
@@ -48,6 +50,7 @@ Cascade Board is a public mountain-weather dashboard for a skier in the Pacific 
 4.4. Estimated new snow is drawn differently from measured new snow. SWE is plotted for SNOTEL only; an NWAC panel says that station does not report it.
 4.5. The default metrics are new snow, depth, temperature, and wind. The default stations are a small NWAC and SNOTEL set in the Cascades.
 4.6. A station can also be added from the plots list. Search filters that list.
+4.7. On an NWAC new-snow-per-hour plot, the derived 10:1 series from 1.10 is a line in its own color, labeled "Snow from precip (10:1)". It is in the legend and the tooltip. The legend control toggles that line on and off without removing the recorded or forecast new snow. SNOTEL new-snow plots do not include the line. The line covers observed hours only. Snow depth stays the depth sensor; this board has no separate total-snow plot, so the derived series is not drawn there as a running total.
 
 ## 5. State
 

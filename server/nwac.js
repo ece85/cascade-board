@@ -1,5 +1,5 @@
 import { readJson, writeJson } from './cache.js'
-import { precipHoursFromCumulative, buildSeries } from './derive.js'
+import { precipHoursFromCumulative, buildSeries, chooseAirTemp, elevationFromVariable, isAirTempName } from './derive.js'
 import { fetchJson, fetchText } from './http.js'
 import { isArchivedName, isFiveMinuteName, num, stampUtc, toDir, toF, toInches, toMph } from './units.js'
 
@@ -141,15 +141,28 @@ export async function fetchNwacSeries(station) {
   if (!block) throw new Error(`No NWAC observations for ${station.name}`)
   const obs = block.observations || {}
   const units = payload.UNITS || {}
+  const variables = Array.isArray(payload.VARIABLES) ? payload.VARIABLES : []
   const times = Array.isArray(obs.date_time) ? obs.date_time : []
   const hourKey = arrayName(obs, ['precip_accum_one_hour', 'precip_increment'])
   const cumKey = arrayName(obs, ['precip_accum', 'precip_accum_24h'])
   const at = (name, index) => (Array.isArray(obs[name]) ? obs[name][index] : null)
+  const tempCandidates = Object.keys(obs)
+    .filter((name) => isAirTempName(name) && Array.isArray(obs[name]))
+    .map((name) => ({
+      name,
+      unit: units[name],
+      values: obs[name],
+      elevationFt: elevationFromVariable(
+        variables.find((item) => item.variable === name),
+        station.elevationFt,
+      ),
+    }))
+  const chosenTemp = chooseAirTemp(tempCandidates, station.elevationFt)
   const rows = []
   for (let i = 0; i < times.length; i++) {
     const t = Date.parse(times[i])
     if (Number.isNaN(t)) continue
-    const temp = toF(at('air_temp', i), units.air_temp)
+    const temp = chosenTemp ? toF(chosenTemp.values[i], chosenTemp.unit) : null
     const wind = toMph(at('wind_speed', i), units.wind_speed)
     const gust = toMph(at('wind_gust', i), units.wind_gust)
     rows.push({
@@ -171,6 +184,10 @@ export async function fetchNwacSeries(station) {
     })
   }
   // Blewett Pass (stid 48) depth is a known bad sensor that sits near 125–200 in.
-  const built = buildSeries(rows, { forceBogusDepth: station.stid === '48' })
+  const built = buildSeries(rows, { forceBogusDepth: station.stid === '48', precipSnow: true })
+  if (tempCandidates.length > 1 && chosenTemp) {
+    const where = chosenTemp.elevationFt != null ? `${Math.round(chosenTemp.elevationFt)} ft` : 'the station elevation'
+    built.notes.push(`Snow from precip uses ${chosenTemp.name} (${where}), the air-temperature sensor nearest the precip gauge.`)
+  }
   return { ...station, ...built, fetchedAt: Date.now() }
 }

@@ -30,7 +30,7 @@ export function chartTipText(point, series, overlay, tickRange) {
     .map((item) => {
       const value = point[item.key]
       if (value == null || !Number.isFinite(value)) return null
-      return `${item.label} ${formatTickValue(value)}${point.forecast ? ' forecast' : ''}`
+      return `${item.label} ${formatTickValue(value)}${point.forecast && item.key !== 'precipSnowIn' ? ' forecast' : ''}`
     })
     .filter(Boolean)
   if (overlay) {
@@ -55,10 +55,11 @@ export function nearestChartPoint(points, xOf, localX, maxDistance = 40) {
   return best
 }
 
-export function TimeChart({ points, kind = 'line', series, yLabel, min, max, ticks, tickFormat, range, now, overlay }) {
+export function TimeChart({ points, kind = 'line', series, lines = [], yLabel, min, max, ticks, tickFormat, range, now, overlay }) {
   const ref = useRef(null)
   const svgRef = useRef(null)
   const [tip, setTip] = useState(null)
+  const [hiddenLines, setHiddenLines] = useState(() => new Set())
   const [width, setWidth] = useState(() => {
     if (typeof window === 'undefined') return 640
     return Math.max(160, Math.min(640, window.innerWidth - 48))
@@ -73,9 +74,10 @@ export function TimeChart({ points, kind = 'line', series, yLabel, min, max, tic
     return () => observer.disconnect()
   }, [])
 
+  const activeLines = (lines || []).filter((item) => !hiddenLines.has(item.key))
   const values = []
   for (const point of points || []) {
-    for (const item of series) {
+    for (const item of [...series, ...activeLines]) {
       const value = point[item.key]
       if (value != null && Number.isFinite(value)) values.push(value)
     }
@@ -184,7 +186,16 @@ export function TimeChart({ points, kind = 'line', series, yLabel, min, max, tic
       setTip(null)
       return
     }
-    setTip(chartTipText(point, series, overlayOn ? overlay : null, tickRange))
+    setTip(chartTipText(point, [...series, ...activeLines], overlayOn ? overlay : null, tickRange))
+  }
+
+  function toggleLine(key) {
+    setHiddenLines((current) => {
+      const next = new Set(current)
+      if (next.has(key)) next.delete(key)
+      else next.add(key)
+      return next
+    })
   }
 
   return (
@@ -242,6 +253,24 @@ export function TimeChart({ points, kind = 'line', series, yLabel, min, max, tic
               <path d={linePath(item.key, true)} fill="none" stroke={item.color} strokeWidth="1.7" strokeDasharray="6 4" />
             </g>
           ))}
+        {activeLines.map((item) => {
+          const d = linePath(item.key, false)
+          if (!d) return null
+          return (
+            <g key={item.key}>
+              <path d={d} fill="none" stroke="#1c140c" strokeWidth="4.2" strokeLinejoin="round" strokeLinecap="round" />
+              <path
+                d={d}
+                fill="none"
+                stroke={item.color}
+                strokeWidth="2.2"
+                strokeLinejoin="round"
+                strokeLinecap="round"
+                data-series={item.key}
+              />
+            </g>
+          )
+        })}
         {overlayOn && (
           <g>
             <path d={overlayPath()} fill="none" stroke="#1c140c" strokeWidth="4.4" strokeLinejoin="round" strokeLinecap="round" />
@@ -316,6 +345,18 @@ export function TimeChart({ points, kind = 'line', series, yLabel, min, max, tic
             {overlay.label}
           </span>
         )}
+        {(lines || []).map((item) => (
+          <button
+            key={item.key}
+            type="button"
+            className="legend-toggle"
+            aria-pressed={!hiddenLines.has(item.key)}
+            onClick={() => toggleLine(item.key)}
+          >
+            <i style={{ background: item.color }} />
+            {item.label}
+          </button>
+        ))}
       </div>
       {tip && <p className="chart-tip">{tip}</p>}
     </div>

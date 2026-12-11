@@ -4,11 +4,18 @@ import { TimeChart } from './Charts'
 import { METRICS, RANGES, fmtNum, fmtWhen, matchesQuery, withForecast } from './format'
 import { applyForecastAccum } from './snow'
 
+export const PRECIP_SNOW_LINE = {
+  key: 'precipSnowIn',
+  color: '#f15bb5',
+  label: 'Snow from precip (10:1)',
+}
+
 export const NEW_SNOW_CHART = {
   kind: 'bar',
   yLabel: 'inches',
   min: 0,
   series: [{ key: 'newSnowIn', estKey: 'newSnowEst', color: '#d5e38a', estColor: '#e0a45a', label: 'New snow' }],
+  lines: [PRECIP_SNOW_LINE],
   overlay: {
     key: 'forecastAccumIn',
     color: '#ff9f43',
@@ -92,6 +99,7 @@ function StationPlot({ station, row, forecastRow, avalanche, metrics, range, ope
               yLabel={NEW_SNOW_CHART.yLabel}
               min={NEW_SNOW_CHART.min}
               series={NEW_SNOW_CHART.series}
+              lines={row.source === 'nwac' ? NEW_SNOW_CHART.lines : []}
               overlay={NEW_SNOW_CHART.overlay}
             />
           </ChartBlock>

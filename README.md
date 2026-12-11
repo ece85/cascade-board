@@ -43,6 +43,7 @@ NWAC does not publish a new-snow field.
 - Boards that are mostly negative, including Hood Meadows Base, are discarded. New snow then comes from rises in snow depth and is marked estimated (`~` on the map and amber bars on the plot).
 - One-hour spikes are dropped. A depth series that spends the week both near the ground and above 120 inches is rejected. Blewett Pass (NWAC station 48) is in that category; its board is still used when the board itself is valid.
 - SNOTEL has no snow board. New snow is the rise in `SNWD` and is always marked estimated. SWE is `WTEQ`. Precipitation on both networks is the running sum of hourly increments inside the selected window. SNOTEL increments come from the `PREC` accumulator, ignoring tiny negative noise.
+- NWAC new-snow plots also draw a "Snow from precip (10:1)" line. Below 32°F, that hour's precipitation times 10; at or above 32°F, 0. A missing temperature or precipitation hour is a gap. The temperature is the station's air sensor nearest the precip gauge. Soil and equipment temperatures are not used. The legend toggles the line. SNOTEL plots do not include it.
 
 ## Gaps
 

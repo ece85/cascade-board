@@ -2,11 +2,15 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
   buildSeries,
+  chooseAirTemp,
   cleanDepth,
   cumulativeInWindow,
   deriveNewSnow,
+  elevationFromVariable,
   precipHoursFromCumulative,
   projectWindow,
+  snowFromPrecip,
+  snowFromPrecipReading,
   summarize,
 } from './derive.js'
 import { parseStationTime } from './units.js'
@@ -203,4 +207,66 @@ test('a mixed total is estimated only when estimated inches are the majority', (
 
 test('station-local SNOTEL timestamps convert with the reported UTC offset', () => {
   assert.equal(parseStationTime('2026-12-09 06:00', -8), Date.parse('2026-12-09T14:00:00Z'))
+})
+
+test('snow from precip is 10:1 below freezing, zero at and above freezing, and a gap when an input is missing', () => {
+  assert.equal(snowFromPrecip(31.9, 0.2), 2)
+  assert.equal(snowFromPrecip(32, 0.2), 0)
+  assert.equal(snowFromPrecip(32.1, 0.2), 0)
+  assert.equal(snowFromPrecip(20, 0), 0)
+  assert.equal(snowFromPrecip(null, 0.2), null)
+  assert.equal(snowFromPrecip(20, null), null)
+  assert.equal(snowFromPrecip(null, null), null)
+  assert.equal(snowFromPrecip(20, -0.1), null)
+})
+
+test('snow from precip converts Celsius and millimeters before the 10:1 ratio', () => {
+  assert.equal(snowFromPrecipReading(0, 'celsius', 0.2, 'inches'), 0)
+  assert.equal(snowFromPrecipReading(-1, 'degC', 2.54, 'mm'), 1)
+  assert.equal(snowFromPrecipReading(31, 'fahrenheit', 1, 'cm'), 3.94)
+  assert.equal(snowFromPrecipReading(null, 'celsius', 1, 'mm'), null)
+  assert.equal(snowFromPrecipReading(-5, 'celsius', null, 'mm'), null)
+})
+
+test('the air sensor nearest the precip gauge is used, and soil temperature is not', () => {
+  const chosen = chooseAirTemp(
+    [
+      { name: 'air_temp', elevationFt: 7000 },
+      { name: 'air_temp_2', elevationFt: 5400 },
+      { name: 'soil_temperature_a', elevationFt: 5380 },
+      { name: 'equip_temperature', elevationFt: 5380 },
+    ],
+    5380,
+  )
+  assert.equal(chosen.name, 'air_temp_2')
+  const tied = chooseAirTemp(
+    [
+      { name: 'air_temp_2', elevationFt: null },
+      { name: 'air_temp', elevationFt: null },
+    ],
+    5380,
+  )
+  assert.equal(tied.name, 'air_temp')
+  assert.equal(elevationFromVariable({ height_m: 2 }, 5000), 5000 + 2 * 3.280839895)
+  assert.equal(chooseAirTemp([{ name: 'soil_temperature_a', elevationFt: 5380 }], 5380), null)
+})
+
+test('NWAC series carry snow from precip and a series built without that flag does not', () => {
+  const rows = [0, 1, 2].map((index) => ({
+    t: index * HOUR,
+    tempF: [31, 32, null][index],
+    windMph: null,
+    gustMph: null,
+    windDir: null,
+    depthRaw: null,
+    boardRaw: null,
+    precipHourRaw: [0.1, 0.2, 0.3][index],
+    sweIn: null,
+  }))
+  const nwac = buildSeries(rows, { precipSnow: true })
+  assert.deepEqual(
+    nwac.points.map((point) => point.precipSnowIn),
+    [1, 0, null],
+  )
+  assert.equal('precipSnowIn' in buildSeries(rows).points[0], false)
 })

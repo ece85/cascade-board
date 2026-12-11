@@ -1,4 +1,8 @@
+import { toF, toInches } from './units.js'
+
 const HOUR = 3600 * 1000
+export const FREEZING_F = 32
+export const PRECIP_SNOW_RATIO = 10
 
 export function round(value, digits = 2) {
   if (value == null || !Number.isFinite(value)) return null
@@ -199,7 +203,62 @@ export function cumulativeInWindow(hours) {
   })
 }
 
-export function buildSeries(rows, { forceBogusDepth = false } = {}) {
+/** Air temperature only. Soil and equipment temperatures are not candidates. */
+export function isAirTempName(name) {
+  return name === 'air_temp' || /^air_temp(?:_\d+|_set_\d+)$/.test(name || '')
+}
+
+/**
+ * Sensor elevation in feet. A height above the station is added to the station
+ * elevation. No published elevation means the caller treats the sensor as
+ * mounted at the station, which is where the precip gauge is.
+ */
+export function elevationFromVariable(variable, stationElevationFt) {
+  if (!variable || typeof variable !== 'object') return null
+  const feet = finite(variable.elevation_ft ?? variable.elevation)
+  if (feet != null && feet > 0 && feet < 20000) return feet
+  const heightFt = finite(variable.height_ft ?? variable.sensor_height_ft)
+  if (heightFt != null && stationElevationFt != null) return stationElevationFt + heightFt
+  const heightM = finite(variable.height_m)
+  if (heightM != null && stationElevationFt != null) return stationElevationFt + heightM * 3.280839895
+  return null
+}
+
+/**
+ * The air-temperature series closest to the precip gauge. A series with no
+ * elevation of its own is treated as sitting at the gauge. Ties prefer the
+ * series named air_temp.
+ */
+export function chooseAirTemp(candidates, precipElevationFt) {
+  const air = (candidates || []).filter((item) => item && isAirTempName(item.name))
+  if (!air.length) return null
+  const elev = (item) => (item.elevationFt == null ? precipElevationFt : item.elevationFt)
+  return air.slice().sort((a, b) => {
+    const gauge = precipElevationFt ?? 0
+    const da = Math.abs((elev(a) ?? gauge) - gauge)
+    const db = Math.abs((elev(b) ?? gauge) - gauge)
+    if (da !== db) return da - db
+    if (a.name === 'air_temp' && b.name !== 'air_temp') return -1
+    if (b.name === 'air_temp' && a.name !== 'air_temp') return 1
+    return String(a.name).localeCompare(String(b.name))
+  })[0]
+}
+
+/** Below 32°F, snow inches = precip inches × 10. At or above freezing, 0. Missing either input is a gap. */
+export function snowFromPrecip(tempF, precipIn) {
+  if (tempF == null || precipIn == null) return null
+  if (!Number.isFinite(tempF) || !Number.isFinite(precipIn)) return null
+  if (precipIn < 0) return null
+  if (tempF < FREEZING_F) return round(precipIn * PRECIP_SNOW_RATIO, 2)
+  return 0
+}
+
+/** Convert the station's own units, then apply snowFromPrecip. */
+export function snowFromPrecipReading(temp, tempUnit, precip, precipUnit) {
+  return snowFromPrecip(toF(temp, tempUnit), toInches(precip, precipUnit))
+}
+
+export function buildSeries(rows, { forceBogusDepth = false, precipSnow = false } = {}) {
   const sorted = rows.slice().sort((a, b) => a.t - b.t)
   const depthClean = cleanDepth(
     sorted.map((row) => row.depthRaw),
@@ -238,18 +297,22 @@ export function buildSeries(rows, { forceBogusDepth = false } = {}) {
     bogusDepth: depthClean.bogus,
     boardUsable: boardClean.usable,
     notes,
-    points: sorted.map((row, index) => ({
-      t: row.t,
-      tempF: round(row.tempF, 1),
-      windMph: round(row.windMph, 1),
-      gustMph: round(row.gustMph, 1),
-      windDir: round(row.windDir, 0),
-      depthIn: depthValues[index] == null ? null : round(depthValues[index], 1),
-      newSnowIn: news[index].value,
-      newSnowEst: news[index].estimated,
-      precipHourIn: precip[index] == null ? null : round(precip[index], 3),
-      sweIn: round(row.sweIn, 2),
-    })),
+    points: sorted.map((row, index) => {
+      const tempF = round(row.tempF, 1)
+      return {
+        t: row.t,
+        tempF,
+        windMph: round(row.windMph, 1),
+        gustMph: round(row.gustMph, 1),
+        windDir: round(row.windDir, 0),
+        depthIn: depthValues[index] == null ? null : round(depthValues[index], 1),
+        newSnowIn: news[index].value,
+        newSnowEst: news[index].estimated,
+        precipHourIn: precip[index] == null ? null : round(precip[index], 3),
+        sweIn: round(row.sweIn, 2),
+        ...(precipSnow ? { precipSnowIn: snowFromPrecip(tempF, precip[index]) } : {}),
+      }
+    }),
   }
 }
 
