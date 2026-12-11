@@ -1,7 +1,10 @@
-import { fetchJson } from './http.js'
+import { USER_AGENT } from './http.js'
 
 const HOUR_MS = 60 * 60 * 1000
-const BATCH = 40
+const BATCH = 20
+const BATCH_GAP_MS = 400
+
+let tail = Promise.resolve()
 
 // ECMWF IFS 0.25° is 3-hourly on the native grid. ECMWF AIFS Single 0.25° is
 // 6-hourly. `ecmwf_aifs025` on Open-Meteo currently returns empty fields;
@@ -71,7 +74,21 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
-export async function fetchOpenMeteo(modelId, stations, fetchJsonFn = fetchJson) {
+async function fetchOnce(url) {
+  const response = await fetch(url, {
+    headers: { Accept: 'application/json', 'User-Agent': USER_AGENT },
+    signal: AbortSignal.timeout(45000),
+  })
+  if (!response.ok) {
+    const text = await response.text()
+    const error = new Error(`HTTP ${response.status} ${text.slice(0, 120)}`)
+    error.status = response.status
+    throw error
+  }
+  return response.json()
+}
+
+async function fetchOpenMeteoNow(modelId, stations, fetchJsonFn) {
   const list = (stations || []).filter((station) => Number.isFinite(station.lat) && Number.isFinite(station.lon))
   if (!list.length) throw new Error('No stations to forecast')
   const byId = {}
@@ -79,7 +96,7 @@ export async function fetchOpenMeteo(modelId, stations, fetchJsonFn = fetchJson)
   let hoursReceived = 0
   let valued = 0
   for (let offset = 0; offset < list.length; offset += BATCH) {
-    if (offset) await sleep(150)
+    if (offset) await sleep(BATCH_GAP_MS)
     const batch = list.slice(offset, offset + BATCH)
     const body = await fetchJsonFn(openMeteoUrl(modelId, batch))
     if (body?.error) throw new Error(body.reason || 'Open-Meteo request failed')
@@ -99,4 +116,15 @@ export async function fetchOpenMeteo(modelId, stations, fetchJsonFn = fetchJson)
     throw new Error(`Open-Meteo ${modelId} returned values for ${valued} of ${list.length} stations`)
   }
   return { runTime, hoursReceived, stations: byId }
+}
+
+// One Open-Meteo model at a time, and one try per batch. A 429 then waits on
+// the forecast backoff instead of firing the whole catalog again immediately.
+export function fetchOpenMeteo(modelId, stations, fetchJsonFn = fetchOnce) {
+  const job = tail.then(() => fetchOpenMeteoNow(modelId, stations, fetchJsonFn), () => fetchOpenMeteoNow(modelId, stations, fetchJsonFn))
+  tail = job.then(
+    () => {},
+    () => {},
+  )
+  return job
 }
