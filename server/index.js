@@ -5,6 +5,7 @@ import express from 'express'
 import { listSeries, readJson, seriesFile } from './cache.js'
 import { projectWindow, summarize } from './derive.js'
 import { bustAvalanche, avalanchePayload, startAvalanche } from './avalanche.js'
+import { cleanErrorMessage } from './forecast-keep.js'
 import { bustForecast, forecastPayload, startForecast } from './forecast.js'
 import { getNwacStations } from './nwac.js'
 import { refreshPlotted } from './refresh.js'
@@ -88,7 +89,12 @@ async function doJob() {
   summary.startedAt = Date.now()
   summary.lastError = null
   try {
-    const [nwac, snotel] = await Promise.all([getNwacStations(), getSnotelStations()])
+    const [nwacResult, snotelResult] = await Promise.allSettled([getNwacStations(), getSnotelStations()])
+    const nwac = nwacResult.status === 'fulfilled' ? nwacResult.value : []
+    const snotel = snotelResult.status === 'fulfilled' ? snotelResult.value : []
+    if (nwacResult.status === 'rejected') console.warn(`NWAC catalog: ${cleanErrorMessage(nwacResult.reason)}`)
+    if (snotelResult.status === 'rejected') console.warn(`SNOTEL catalog: ${cleanErrorMessage(snotelResult.reason)}`)
+    if (!nwac.length && !snotel.length) throw nwacResult.reason || snotelResult.reason || new Error('Station list unavailable')
     remember(nwac)
     remember(snotel)
     summary.nwac = { done: 0, total: nwac.length, errors: 0 }
@@ -111,8 +117,8 @@ async function doJob() {
       `Refresh done. NWAC errors ${summary.nwac.errors}, SNOTEL errors ${summary.snotel.errors}`,
     )
   } catch (error) {
-    summary.lastError = error.message
-    console.error(error)
+    summary.lastError = cleanErrorMessage(error)
+    console.error(`Station refresh failed: ${summary.lastError}`)
   } finally {
     summary.running = false
     if (again) {
@@ -155,25 +161,59 @@ app.get('/api/health', (_req, res) => {
   })
 })
 
+const ROUTE_BUDGET_MS = 18000
+
+function budget(promise, ms = ROUTE_BUDGET_MS) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('Upstream timed out')), ms)
+    promise.then(
+      (value) => {
+        clearTimeout(timer)
+        resolve(value)
+      },
+      (error) => {
+        clearTimeout(timer)
+        reject(error)
+      },
+    )
+  })
+}
+
 app.get('/api/stations', async (req, res) => {
+  const source = String(req.query.source || 'all')
   try {
-    const source = String(req.query.source || 'all')
-    if (source === 'nwac') {
-      const stations = await getNwacStations()
-      remember(stations)
-      return res.json({ source, fetchedAt: Date.now(), stations })
-    }
-    if (source === 'snotel') {
-      const stations = await getSnotelStations()
-      remember(stations)
-      return res.json({ source, fetchedAt: Date.now(), stations })
-    }
-    const [nwac, snotel] = await Promise.all([getNwacStations(), getSnotelStations()])
-    remember(nwac)
-    remember(snotel)
-    res.json({ source: 'all', fetchedAt: Date.now(), stations: [...nwac, ...snotel] })
+    const stations = await budget((async () => {
+      if (source === 'nwac') {
+        const nwac = await getNwacStations()
+        remember(nwac)
+        return nwac
+      }
+      if (source === 'snotel') {
+        const snotel = await getSnotelStations()
+        remember(snotel)
+        return snotel
+      }
+      const [nwacResult, snotelResult] = await Promise.allSettled([getNwacStations(), getSnotelStations()])
+      const list = []
+      if (nwacResult.status === 'fulfilled') {
+        remember(nwacResult.value)
+        list.push(...nwacResult.value)
+      }
+      if (snotelResult.status === 'fulfilled') {
+        remember(snotelResult.value)
+        list.push(...snotelResult.value)
+      }
+      if (!list.length) throw nwacResult.reason || snotelResult.reason || new Error('Station list unavailable')
+      return list
+    })())
+    res.json({ source, fetchedAt: Date.now(), stations })
   } catch (error) {
-    res.status(502).json({ error: error.message, stations: [] })
+    const cached = [...directory.values()].filter((station) => source === 'all' || station.source === source)
+    if (cached.length) {
+      res.json({ source, fetchedAt: Date.now(), stations: cached, stale: true, error: cleanErrorMessage(error) })
+      return
+    }
+    res.status(502).json({ error: cleanErrorMessage(error), stations: [] })
   }
 })
 
@@ -191,18 +231,18 @@ app.post('/api/refresh', express.json({ limit: '8kb' }), async (req, res) => {
   const hours = Math.min(24 * 16, Math.max(1, Number(req.body?.hours) || 168))
   const now = Date.now()
   try {
-    const result = await refreshPlotted(ids, {
+    const result = await budget(refreshPlotted(ids, {
       hours,
       now,
       lookup: ensureStation,
       load: (station) => loadSeries(station, { force: true }),
       onLoaded: (station, series) => record(station, series),
-    })
+    }))
     bustForecast()
     bustAvalanche()
     res.json(result)
   } catch (error) {
-    res.status(500).json({ ok: false, error: error.message, stations: [] })
+    res.status(502).json({ ok: false, error: cleanErrorMessage(error), stations: [] })
   }
 })
 
@@ -231,13 +271,14 @@ app.get('/api/series', async (req, res) => {
     const start = end - hours * 60 * 60 * 1000
     const stations = []
     for (const id of ids) {
-      const station = await ensureStation(id)
-      if (!station) {
-        stations.push({ id, error: 'Unknown station' })
-        continue
-      }
+      let station = null
       try {
-        const series = await loadSeries(station, { acceptStale: true })
+        station = await budget(ensureStation(id), 12000)
+        if (!station) {
+          stations.push({ id, error: 'Unknown station' })
+          continue
+        }
+        const series = await budget(loadSeries(station, { acceptStale: true }), 12000)
         record(station, series, { stale: series.stale })
         stations.push({
           id: station.id,
@@ -256,12 +297,12 @@ app.get('/api/series', async (req, res) => {
           points: projectWindow(series, start, end),
         })
       } catch (error) {
-        stations.push({ id, name: station.name, source: station.source, hours, error: error.message })
+        stations.push({ id, name: station?.name, source: station?.source, hours, error: cleanErrorMessage(error) })
       }
     }
     res.json({ hours, start, end, stations })
   } catch (error) {
-    res.status(500).json({ error: error.message })
+    res.status(502).json({ error: cleanErrorMessage(error), stations: [] })
   }
 })
 
@@ -287,9 +328,23 @@ app.listen(port, '0.0.0.0', () => {
   startJob()
   startAvalanche()
   startForecast(async () => {
-    const [nwac, snotel] = await Promise.all([getNwacStations(), getSnotelStations()])
-    remember(nwac)
-    remember(snotel)
-    return [...nwac, ...snotel]
+    const [nwacResult, snotelResult] = await Promise.allSettled([getNwacStations(), getSnotelStations()])
+    const stations = []
+    if (nwacResult.status === 'fulfilled') {
+      remember(nwacResult.value)
+      stations.push(...nwacResult.value)
+    } else {
+      console.warn(`NWAC catalog: ${cleanErrorMessage(nwacResult.reason)}`)
+    }
+    if (snotelResult.status === 'fulfilled') {
+      remember(snotelResult.value)
+      stations.push(...snotelResult.value)
+    } else {
+      console.warn(`SNOTEL catalog: ${cleanErrorMessage(snotelResult.reason)}`)
+    }
+    if (!stations.length) {
+      throw new Error(`Station list unavailable: ${cleanErrorMessage(nwacResult.reason || snotelResult.reason)}`)
+    }
+    return stations
   })
 })

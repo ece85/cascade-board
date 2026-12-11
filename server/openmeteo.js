@@ -1,8 +1,17 @@
+import { isRetryableUpstream } from './forecast-keep.js'
 import { USER_AGENT } from './http.js'
 
 const HOUR_MS = 60 * 60 * 1000
-const BATCH = 20
-const BATCH_GAP_MS = 400
+const BATCH = 40
+const BATCH_GAP_MS = 800
+
+// The previous-runs host serves the same model fields from a different
+// rate-limit pool. It is the fallback when api.open-meteo.com returns
+// 429, 5xx, or times out.
+export const OPEN_METEO_HOSTS = [
+  'https://api.open-meteo.com',
+  'https://previous-runs-api.open-meteo.com',
+]
 
 let tail = Promise.resolve()
 
@@ -24,7 +33,24 @@ function parseStamp(stamp) {
   return Date.parse(String(stamp).endsWith('Z') ? stamp : `${stamp}Z`)
 }
 
-export function stepsFromOpenMeteoHourly(hourly) {
+function toInches(value, unit) {
+  const number = finite(value)
+  if (number == null) return null
+  const name = String(unit || '').toLowerCase()
+  if (name === 'cm') return number / 2.54
+  if (name === 'mm') return number / 25.4
+  return number
+}
+
+function toFahrenheit(value, unit) {
+  const number = finite(value)
+  if (number == null) return null
+  const name = String(unit || '').toLowerCase()
+  if (name === '°c' || name === 'c' || name.includes('celsius')) return (number * 9) / 5 + 32
+  return number
+}
+
+export function stepsFromOpenMeteoHourly(hourly, units = {}) {
   const times = hourly?.time || []
   const steps = []
   for (let index = 0; index < times.length; index += 1) {
@@ -41,9 +67,9 @@ export function stepsFromOpenMeteoHourly(hourly) {
     steps.push({
       t,
       stepMs,
-      snowIn: finite(hourly.snowfall?.[index]),
-      precipIn: finite(hourly.precipitation?.[index]),
-      tempF: finite(hourly.temperature_2m?.[index]),
+      snowIn: toInches(hourly.snowfall?.[index], units.snowfall),
+      precipIn: toInches(hourly.precipitation?.[index], units.precipitation),
+      tempF: toFahrenheit(hourly.temperature_2m?.[index], units.temperature_2m),
       freezingFt: null,
       windMph: finite(hourly.wind_speed_10m?.[index]),
       gustMph: finite(hourly.wind_gusts_10m?.[index]),
@@ -53,7 +79,7 @@ export function stepsFromOpenMeteoHourly(hourly) {
   return steps
 }
 
-export function openMeteoUrl(modelId, stations) {
+export function openMeteoUrl(modelId, stations, host = OPEN_METEO_HOSTS[0]) {
   const params = new URLSearchParams({
     latitude: stations.map((station) => station.lat).join(','),
     longitude: stations.map((station) => station.lon).join(','),
@@ -67,55 +93,77 @@ export function openMeteoUrl(modelId, stations) {
     snowfall_unit: 'inch',
     temporal_resolution: 'native',
   })
-  return `https://api.open-meteo.com/v1/forecast?${params}`
+  return `${host}/v1/forecast?${params}`
 }
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
+function tryNextHost(error) {
+  if (isRetryableUpstream(error)) return true
+  return !/HTTP (400|401|404|422)/.test(String(error?.message || ''))
+}
+
 async function fetchOnce(url) {
   const response = await fetch(url, {
     headers: { Accept: 'application/json', 'User-Agent': USER_AGENT },
-    signal: AbortSignal.timeout(45000),
+    signal: AbortSignal.timeout(20000),
   })
   if (!response.ok) {
     const text = await response.text()
-    const error = new Error(`HTTP ${response.status} ${text.slice(0, 120)}`)
+    const error = new Error(`HTTP ${response.status} ${text.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80)}`)
     error.status = response.status
     throw error
   }
   return response.json()
 }
 
-async function fetchOpenMeteoNow(modelId, stations, fetchJsonFn) {
-  const list = (stations || []).filter((station) => Number.isFinite(station.lat) && Number.isFinite(station.lon))
-  if (!list.length) throw new Error('No stations to forecast')
+async function fetchHost(modelId, stations, fetchJsonFn, host) {
   const byId = {}
   let runTime = null
   let hoursReceived = 0
   let valued = 0
-  for (let offset = 0; offset < list.length; offset += BATCH) {
+  for (let offset = 0; offset < stations.length; offset += BATCH) {
     if (offset) await sleep(BATCH_GAP_MS)
-    const batch = list.slice(offset, offset + BATCH)
-    const body = await fetchJsonFn(openMeteoUrl(modelId, batch))
-    if (body?.error) throw new Error(body.reason || 'Open-Meteo request failed')
+    const batch = stations.slice(offset, offset + BATCH)
+    const body = await fetchJsonFn(openMeteoUrl(modelId, batch, host))
+    if (body?.error) {
+      const error = new Error(body.reason || 'Open-Meteo request failed')
+      error.status = 502
+      throw error
+    }
     const rows = Array.isArray(body) ? body : [body]
     if (rows.length !== batch.length) {
       throw new Error(`Open-Meteo returned ${rows.length} locations for ${batch.length} stations`)
     }
     for (let index = 0; index < batch.length; index += 1) {
-      const steps = stepsFromOpenMeteoHourly(rows[index]?.hourly)
+      const steps = stepsFromOpenMeteoHourly(rows[index]?.hourly, rows[index]?.hourly_units)
       byId[batch[index].id] = steps
       if (!hoursReceived) hoursReceived = steps.length
       if (!runTime && steps[0]) runTime = steps[0].t
       if (steps.some((step) => step.tempF != null || step.snowIn != null)) valued += 1
     }
   }
-  if (!runTime || valued < Math.ceil(list.length / 2)) {
-    throw new Error(`Open-Meteo ${modelId} returned values for ${valued} of ${list.length} stations`)
+  if (!runTime || valued < Math.ceil(stations.length / 2)) {
+    throw new Error(`Open-Meteo ${modelId} returned values for ${valued} of ${stations.length} stations`)
   }
-  return { runTime, hoursReceived, stations: byId }
+  return { runTime, hoursReceived, stations: byId, host }
+}
+
+async function fetchOpenMeteoNow(modelId, stations, fetchJsonFn) {
+  const list = (stations || []).filter((station) => Number.isFinite(station.lat) && Number.isFinite(station.lon))
+  if (!list.length) throw new Error('No stations to forecast')
+  let last = null
+  for (const host of OPEN_METEO_HOSTS) {
+    try {
+      return await fetchHost(modelId, list, fetchJsonFn, host)
+    } catch (error) {
+      last = error
+      if (!tryNextHost(error)) throw error
+    }
+  }
+  throw last
 }
 
 // One Open-Meteo model at a time, and one try per batch. A 429 then waits on

@@ -21,7 +21,8 @@ export { accumulateSnow, HOUR_MS }
 
 export const MODEL_ID = 'gfs_pgrb2_0p25'
 export const MODEL_LABEL = 'GFS 0.25°'
-export const SOURCE = 'NOAA NOMADS gfs.tCCz.pgrb2.0p25, with the AWS Open Data noaa-gfs-bdp-pds mirror when NOMADS returns 5xx'
+export const SOURCE =
+  'NOAA NOMADS gfs.tCCz.pgrb2.0p25, then AWS noaa-gfs-bdp-pds, then Google Cloud global-forecast-system, then Open-Meteo gfs_global'
 export const SNOW_RATIO = 10
 export const HORIZON_HOURS = 384
 export const CHECK_INTERVAL_MS = HOUR_MS
@@ -43,7 +44,7 @@ export const MODELS = {
     id: 'ecmwf_ifs025',
     label: 'ECMWF IFS 0.25°',
     short: 'Euro',
-    source: 'Open-Meteo ecmwf_ifs025, native 3-hour steps',
+    source: 'Open-Meteo ecmwf_ifs025 at api.open-meteo.com, then previous-runs-api.open-meteo.com, native 3-hour steps',
     snowRatio: null,
     snowNote: OPEN_METEO_SNOW_NOTE,
     horizonHours: 240,
@@ -53,7 +54,7 @@ export const MODELS = {
     id: 'ecmwf_aifs025_single',
     label: 'ECMWF AIFS 0.25°',
     short: 'AI',
-    source: 'Open-Meteo ecmwf_aifs025_single, native 6-hour steps',
+    source: 'Open-Meteo ecmwf_aifs025_single at api.open-meteo.com, then previous-runs-api.open-meteo.com, native 6-hour steps',
     snowRatio: null,
     snowNote: OPEN_METEO_SNOW_NOTE,
     horizonHours: 240,
@@ -72,6 +73,8 @@ const FETCH_CONCURRENCY = 2
 const FETCH_GAP_MS = 120
 
 let stationLoader = null
+let cachedStations = null
+let stationTask = null
 let nextSlot = 0
 const running = {}
 const attempts = {}
@@ -146,7 +149,7 @@ async function fetchHourBuffer(cycle, hour, mirror) {
   if (!mirror.useS3) {
     try {
       await pace()
-      const buffer = await fetchBuffer(filterUrl(cycle, hour), { timeout: 45000 })
+      const buffer = await fetchBuffer(filterUrl(cycle, hour), { timeout: 12000 })
       if (buffer.slice(0, 4).toString('ascii') !== 'GRIB') {
         const error = new Error('NOMADS did not return GRIB')
         error.status = 502
@@ -157,7 +160,7 @@ async function fetchHourBuffer(cycle, hour, mirror) {
       if (error.status === 404) return null
       if (!isGfsServerError(error)) throw error
       mirror.useS3 = true
-      console.warn(`NOMADS failed (${cleanErrorMessage(error)}); GFS fallback is AWS Open Data`)
+      console.warn(`NOMADS failed (${cleanErrorMessage(error)}); GFS fallback is AWS, then Google Cloud`)
     }
   }
   try {
@@ -252,7 +255,7 @@ export function describeForecast(source, ids = [], now = Date.now(), meta = null
     model: meta?.id || source?.model || MODEL_ID,
     modelLabel: meta?.label || source?.modelLabel || MODEL_LABEL,
     shortLabel: meta?.short || 'GFS',
-    source: meta?.source || SOURCE,
+    source: source?.source || meta?.source || SOURCE,
     runTime: source?.runTime ?? null,
     fetchedAt: source?.fetchedAt ?? null,
     asOf: now,
@@ -260,8 +263,13 @@ export function describeForecast(source, ids = [], now = Date.now(), meta = null
     status: source?.status || 'empty',
     error: source?.error ?? null,
     elevationAdjusted: false,
-    snowRatio: meta?.snowRatio === undefined ? SNOW_RATIO : meta.snowRatio,
-    snowNote: meta?.snowNote || GFS_SNOW_NOTE,
+    snowRatio:
+      source && 'snowRatio' in source
+        ? source.snowRatio
+        : meta?.snowRatio === undefined
+          ? SNOW_RATIO
+          : meta.snowRatio,
+    snowNote: source?.snowNote || meta?.snowNote || GFS_SNOW_NOTE,
     horizonHours: meta?.horizonHours || HORIZON_HOURS,
     hoursReceived: source?.hoursReceived ?? null,
     stations,
@@ -336,7 +344,7 @@ async function ingest(cycle, stations) {
   let received = 0
   let failed = 0
   const mirror = { useS3: cycle.via === 's3' }
-  await pool(hours, FETCH_CONCURRENCY, async (hour) => {
+  await pool(hours, cycle.via === 's3' ? 1 : FETCH_CONCURRENCY, async (hour) => {
     let buffer
     try {
       buffer = await fetchHourBuffer(cycle, hour, mirror)
@@ -376,6 +384,7 @@ async function ingest(cycle, stations) {
     }
     received += 1
     if (received % 20 === 0) console.log(`GFS ${cycle.ymd} ${cycle.hh}Z ${received}/${hours.length} hours`)
+    await new Promise((resolve) => setImmediate(resolve))
   })
   if (received < 24) {
     throw new Error(`GFS run ${cycle.ymd} ${cycle.hh}Z returned only ${received} hours`)
@@ -407,14 +416,45 @@ function schedule(id, delay) {
   timers[id] = timer
 }
 
-async function ingestGfs(stations) {
+const GFS_OPEN_METEO_NOTE =
+  'Snow is the Open-Meteo gfs_global snowfall field, in inches. This is used only after NOMADS, the AWS Open Data bucket, and the Google Cloud bucket all fail. It is not the 10:1 precipitation rule.'
+
+async function ingestGfsGrib(stations) {
   const cycle = await latestCompleteCycle()
   if (!cycle) throw new Error('No complete GFS 0.25° run is published')
   const current = records[MODEL_ID]
-  if (current?.runTime === cycle.runTime && current.hoursReceived && hasForecastData(current)) {
+  if (
+    current?.runTime === cycle.runTime &&
+    current.hoursReceived &&
+    hasForecastData(current) &&
+    !current.source
+  ) {
     return { ...current, status: 'ready', stale: false, error: null }
   }
   return ingest(cycle, stations)
+}
+
+async function ingestGfs(stations) {
+  try {
+    return await ingestGfsGrib(stations)
+  } catch (error) {
+    console.warn(`GFS GRIB failed (${cleanErrorMessage(error)}); trying Open-Meteo gfs_global`)
+    const fetched = await fetchOpenMeteo('gfs_global', stations)
+    return {
+      model: MODEL_ID,
+      modelLabel: MODEL_LABEL,
+      source: 'Open-Meteo gfs_global after NOMADS, AWS Open Data, and Google Cloud failed',
+      snowRatio: null,
+      snowNote: GFS_OPEN_METEO_NOTE,
+      runTime: fetched.runTime,
+      fetchedAt: Date.now(),
+      status: 'ready',
+      stale: false,
+      error: null,
+      hoursReceived: fetched.hoursReceived,
+      stations: fetched.stations,
+    }
+  }
 }
 
 async function ingestOpenMeteo(meta, stations) {
@@ -432,13 +472,31 @@ async function ingestOpenMeteo(meta, stations) {
   }
 }
 
+async function stationsForForecast() {
+  if (!stationLoader) throw new Error('Forecast station list is not configured')
+  if (cachedStations?.length) return cachedStations
+  if (!stationTask) {
+    stationTask = Promise.resolve()
+      .then(() => stationLoader())
+      .then((list) => {
+        if (Array.isArray(list) && list.length) cachedStations = list
+        return cachedStations
+      })
+      .finally(() => {
+        stationTask = null
+      })
+  }
+  const list = await stationTask
+  if (!list?.length) throw new Error('Station list unavailable')
+  return list
+}
+
 async function refreshModel(id) {
   if (running[id]) return
   running[id] = true
   const meta = MODELS[id]
   try {
-    if (!stationLoader) throw new Error('Forecast station list is not configured')
-    const stations = await stationLoader()
+    const stations = await stationsForForecast()
     const next = id === MODEL_ID ? await ingestGfs(stations) : await ingestOpenMeteo(meta, stations)
     records[id] = next
     writeJson(meta.cache, next)

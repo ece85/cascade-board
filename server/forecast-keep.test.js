@@ -15,7 +15,7 @@ test('a failed refresh keeps the last good forecast and records a short error', 
   assert.equal(kept.stale, true)
   assert.equal(kept.runTime, 10)
   assert.equal(kept.stations['nwac:43'][0].snowIn, 1)
-  assert.equal(kept.error, 'HTTP 503 from the forecast source')
+  assert.equal(kept.error, 'HTTP 503')
   assert.equal(kept.error.includes('<'), false)
 })
 

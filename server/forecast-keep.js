@@ -9,8 +9,27 @@ export function cleanErrorMessage(error) {
   const raw = String(error?.message || error || 'Forecast fetch failed')
   const text = raw.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim()
   const http = text.match(/HTTP (\d{3})/)
-  if (http && text.length > 80) return `HTTP ${http[1]} from the forecast source`
+  if (http) {
+    const host = text.match(/https?:\/\/([^/\s]+)/)
+    const lead = text.slice(0, http.index).trim().replace(/[:.\s]+$/, '')
+    const body = `HTTP ${http[1]}${host ? ` from ${host[1]}` : ''}`
+    return (lead ? `${lead}: ${body}` : body).slice(0, 180)
+  }
+  if (/aborted|timed out|timeout/i.test(text)) return 'Upstream timed out'
   return text.slice(0, 180) || 'Forecast fetch failed'
+}
+
+// 429, 5xx, and timeouts are worth another host. A 4xx that names a bad
+// request is not: the next host would reject it the same way.
+export function isRetryableUpstream(error) {
+  const status = Number(error?.status)
+  if ([400, 401, 404, 422].includes(status)) return false
+  const message = String(error?.message || '')
+  if (/HTTP (400|401|404|422)/.test(message)) return false
+  if (status === 429 || (status >= 500 && status <= 599)) return true
+  if (/HTTP (429|5\d\d)/.test(message)) return true
+  if (/aborted|timed out|timeout|fetch failed|ECONN|ENOTFOUND|socket/i.test(message)) return true
+  return false
 }
 
 export function hasForecastData(record) {

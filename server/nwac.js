@@ -31,7 +31,7 @@ export async function getToken({ force = false } = {}) {
   let lastError = null
   for (const page of PAGES) {
     try {
-      const html = await fetchText(page)
+      const html = await fetchText(page, { timeout: 8000 })
       for (const pattern of TOKEN_PATTERNS) {
         const match = html.match(pattern)
         if (!match) continue
@@ -77,11 +77,11 @@ function mapStation(row) {
 async function fetchMetadata() {
   let token = await getToken()
   try {
-    return await fetchJson(metadataUrl(token), { timeout: 30000, retries: 3 })
+    return await fetchJson(metadataUrl(token), { timeout: 12000, retries: 2 })
   } catch (error) {
     if (!/HTTP 401|HTTP 403/.test(String(error.message))) throw error
     token = await getToken({ force: true })
-    return fetchJson(metadataUrl(token), { timeout: 30000, retries: 2 })
+    return fetchJson(metadataUrl(token), { timeout: 12000, retries: 1 })
   }
 }
 
@@ -130,12 +130,12 @@ export async function fetchNwacSeries(station) {
   url.searchParams.set('token', token)
   let payload
   try {
-    payload = await fetchJson(url, { timeout: 40000, retries: 3 })
+    payload = await fetchJson(url, { timeout: 12000, retries: 2 })
   } catch (error) {
     if (!/HTTP 401|HTTP 403/.test(String(error.message))) throw error
     token = await getToken({ force: true })
     url.searchParams.set('token', token)
-    payload = await fetchJson(url, { timeout: 40000, retries: 2 })
+    payload = await fetchJson(url, { timeout: 12000, retries: 1 })
   }
   const block = payload?.STATION?.[0]
   if (!block) throw new Error(`No NWAC observations for ${station.name}`)

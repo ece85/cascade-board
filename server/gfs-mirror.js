@@ -1,8 +1,12 @@
+import { isRetryableUpstream } from './forecast-keep.js'
 import { fetchBuffer, fetchText } from './http.js'
 
-// Public AWS Open Data copy of the same gfs.tCCz.pgrb2.0p25 files NOMADS
-// serves. The .idx file is the byte index used for range requests.
+// Public copies of the same gfs.tCCz.pgrb2.0p25 files NOMADS serves.
+// The .idx file is the byte index used for range requests. AWS is tried
+// first; Google Cloud Public Datasets hosts the same layout.
 export const S3_BASE = 'https://noaa-gfs-bdp-pds.s3.amazonaws.com'
+export const GCS_BASE = 'https://storage.googleapis.com/global-forecast-system'
+export const MIRROR_BASES = [S3_BASE, GCS_BASE]
 
 export const GFS_SURFACE_FIELDS = [
   { variable: 'TMP', level: '2 m above ground' },
@@ -19,8 +23,8 @@ export function gfsFileName(cycle, hour) {
   return `gfs.${cycle.ymd}/${cycle.hh}/atmos/gfs.t${cycle.hh}z.pgrb2.0p25.f${fff}`
 }
 
-export function gfsObjectUrl(cycle, hour) {
-  return `${S3_BASE}/${gfsFileName(cycle, hour)}`
+export function gfsObjectUrl(cycle, hour, base = S3_BASE) {
+  return `${base}/${gfsFileName(cycle, hour)}`
 }
 
 export function parseGfsIdx(text) {
@@ -51,35 +55,59 @@ export function gfsIdxRanges(rows, fields = GFS_SURFACE_FIELDS) {
 }
 
 export function isGfsServerError(error) {
-  const status = Number(error?.status)
-  if (status >= 500 && status <= 599) return true
-  return /HTTP 5\d\d/.test(String(error?.message || ''))
+  return isRetryableUpstream(error)
+}
+
+function isMissing(error) {
+  if (Number(error?.status) === 404) return true
+  return /HTTP 404/.test(String(error?.message || ''))
 }
 
 async function readRange(url, start, end) {
-  return fetchBuffer(url, { timeout: 60000, headers: { Range: `bytes=${start}-${end}` } })
+  return fetchBuffer(url, { timeout: 20000, headers: { Range: `bytes=${start}-${end}` } })
 }
 
-export async function fetchGfsMirrorHour(cycle, hour, fetchIndex = fetchText, fetchRange = readRange) {
-  const objectUrl = gfsObjectUrl(cycle, hour)
-  const idx = await fetchIndex(`${objectUrl}.idx`, { timeout: 20000 })
+async function fetchFromBase(base, cycle, hour, fetchIndex, fetchRange) {
+  const objectUrl = gfsObjectUrl(cycle, hour, base)
+  const idx = await fetchIndex(`${objectUrl}.idx`, { timeout: 12000 })
   const ranges = gfsIdxRanges(parseGfsIdx(idx)).filter((range) => range.end > range.offset)
   if (!ranges.length) throw new Error(`GFS index for f${String(hour).padStart(3, '0')} has none of the surface fields`)
   const parts = []
   for (const range of ranges) {
     const part = await fetchRange(objectUrl, range.offset, range.end - 1)
     if (!part || part.slice(0, 4).toString('ascii') !== 'GRIB') {
-      throw new Error(`S3 range for ${range.variable} is not GRIB`)
+      throw new Error(`GRIB range for ${range.variable} from ${base} is not GRIB`)
     }
     parts.push(part)
   }
   return Buffer.concat(parts)
 }
 
+export async function fetchGfsMirrorHour(cycle, hour, fetchIndex = fetchText, fetchRange = readRange) {
+  let last = null
+  for (const base of MIRROR_BASES) {
+    try {
+      return await fetchFromBase(base, cycle, hour, fetchIndex, fetchRange)
+    } catch (error) {
+      last = error
+      if (!isMissing(error) && !isGfsServerError(error)) throw error
+    }
+  }
+  if (last && isMissing(last)) return null
+  throw last || new Error('GFS mirror failed')
+}
+
 export async function gfsMirrorHasHour(cycle, hour) {
-  const response = await fetch(`${gfsObjectUrl(cycle, hour)}.idx`, {
-    method: 'HEAD',
-    signal: AbortSignal.timeout(15000),
-  })
-  return response.ok
+  for (const base of MIRROR_BASES) {
+    try {
+      const response = await fetch(`${gfsObjectUrl(cycle, hour, base)}.idx`, {
+        method: 'HEAD',
+        signal: AbortSignal.timeout(8000),
+      })
+      if (response.ok) return true
+    } catch {
+      /* the other mirror may still have this hour */
+    }
+  }
+  return false
 }

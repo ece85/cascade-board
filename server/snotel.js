@@ -39,7 +39,7 @@ export function getSnotelStations() {
     return Promise.resolve(disk.stations)
   }
   if (!listCache.pending) {
-    listCache.pending = fetchJson(LIST_URL, { timeout: 120000, retries: 3 })
+    listCache.pending = fetchJson(LIST_URL, { timeout: 12000, retries: 2 })
       .then((payload) => {
         if (!Array.isArray(payload)) throw new Error('Unexpected SNOTEL station list')
         const stations = payload.map(mapStation).filter(Boolean).sort((a, b) => a.name.localeCompare(b.name))
@@ -68,7 +68,7 @@ export async function fetchSnotelSeries(station) {
   url.searchParams.set('duration', 'HOURLY')
   url.searchParams.set('beginDate', pacificDate(Date.now() - 15 * 24 * 60 * 60 * 1000))
   url.searchParams.set('endDate', pacificDate(Date.now() + 24 * 60 * 60 * 1000))
-  const payload = await fetchJson(url, { timeout: 70000, retries: 3 })
+  const payload = await fetchJson(url, { timeout: 12000, retries: 2 })
   const stationRow = Array.isArray(payload)
     ? payload.find((item) => item.stationTriplet === station.triplet) || payload[0]
     : null

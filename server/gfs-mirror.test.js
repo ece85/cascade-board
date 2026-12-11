@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { gfsFileName, gfsIdxRanges, gfsObjectUrl, isGfsServerError, parseGfsIdx } from './gfs-mirror.js'
+import { fetchGfsMirrorHour, gfsFileName, gfsIdxRanges, gfsObjectUrl, isGfsServerError, parseGfsIdx } from './gfs-mirror.js'
 
 const IDX = [
   '1:0:d=2026121018:TMP:2 mb:3 hour fcst:',
@@ -36,12 +36,38 @@ test('the mirror URL is the public AWS object for that cycle and hour', () => {
   )
 })
 
-test('only HTTP 5xx sends GFS to the mirror', () => {
+test('5xx, 429, and timeouts send GFS to the next endpoint', () => {
   const server = new Error('HTTP 503 for https://nomads.ncep.noaa.gov/cgi-bin/filter')
   server.status = 503
   assert.equal(isGfsServerError(server), true)
   assert.equal(isGfsServerError(new Error('HTTP 500 from upstream')), true)
+  const limited = new Error('HTTP 429')
+  limited.status = 429
+  assert.equal(isGfsServerError(limited), true)
+  assert.equal(isGfsServerError(new Error('The operation was aborted due to timeout')), true)
   const missing = new Error('HTTP 404')
   missing.status = 404
   assert.equal(isGfsServerError(missing), false)
+})
+
+test('a 503 from AWS falls through to the Google Cloud GFS bucket', async () => {
+  const cycle = { ymd: '20261211', hh: '06' }
+  const calls = []
+  const buffer = await fetchGfsMirrorHour(
+    cycle,
+    3,
+    async (url) => {
+      calls.push(url)
+      if (url.includes('amazonaws.com')) {
+        const error = new Error('HTTP 503 for https://noaa-gfs-bdp-pds.s3.amazonaws.com')
+        error.status = 503
+        throw error
+      }
+      return IDX
+    },
+    async () => Buffer.from('GRIB fake'),
+  )
+  assert.equal(buffer.slice(0, 4).toString('ascii'), 'GRIB')
+  assert.match(calls[0], /noaa-gfs-bdp-pds\.s3\.amazonaws\.com/)
+  assert.match(calls[1], /storage\.googleapis\.com\/global-forecast-system/)
 })
