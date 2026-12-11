@@ -7,7 +7,8 @@ import { projectWindow, summarize } from './derive.js'
 import { bustAvalanche, avalanchePayload, startAvalanche } from './avalanche.js'
 import { bustForecast, forecastPayload, startForecast } from './forecast.js'
 import { getNwacStations } from './nwac.js'
-import { bustSeriesCache, loadSeries } from './series.js'
+import { refreshPlotted } from './refresh.js'
+import { loadSeries } from './series.js'
 import { getSnotelStations } from './snotel.js'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -180,12 +181,29 @@ app.get('/api/summary', (_req, res) => {
   res.json(summary)
 })
 
-app.post('/api/refresh', (_req, res) => {
-  bustSeriesCache()
-  startJob()
-  bustForecast()
-  bustAvalanche()
-  res.json({ ok: true })
+app.post('/api/refresh', express.json({ limit: '8kb' }), async (req, res) => {
+  const ids = Array.isArray(req.body?.ids) ? req.body.ids : String(req.body?.ids || '').split(',')
+  const requested = [...new Set(ids.map((item) => String(item).trim()).filter(Boolean))]
+  if (!requested.length) {
+    res.status(400).json({ ok: false, error: 'Station ids are required' })
+    return
+  }
+  const hours = Math.min(24 * 16, Math.max(1, Number(req.body?.hours) || 168))
+  const now = Date.now()
+  try {
+    const result = await refreshPlotted(ids, {
+      hours,
+      now,
+      lookup: ensureStation,
+      load: (station) => loadSeries(station, { force: true }),
+      onLoaded: (station, series) => record(station, series),
+    })
+    bustForecast()
+    bustAvalanche()
+    res.json(result)
+  } catch (error) {
+    res.status(500).json({ ok: false, error: error.message, stations: [] })
+  }
 })
 
 app.get('/api/avalanche', (_req, res) => {
@@ -232,6 +250,7 @@ app.get('/api/series', async (req, res) => {
           archived: Boolean(station.archived),
           notes: series.notes || [],
           fetchedAt: series.fetchedAt,
+          observedAt: summarize(series).observedAt,
           stale: Boolean(series.stale),
           hours,
           points: projectWindow(series, start, end),

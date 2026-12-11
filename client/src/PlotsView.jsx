@@ -44,7 +44,12 @@ function StationPlot({ station, row, forecastRow, avalanche, metrics, range, ope
           </span>
           <span className="plot-head-text">
             <h3>{name}</h3>
-            <PlotSummary avalanche={avalanche} station={place} snow24={totals?.snow24} />
+            <PlotSummary
+              avalanche={avalanche}
+              station={place}
+              snow24={totals?.snow24}
+              observedAt={row?.observedAt || row?.points?.at(-1)?.t}
+            />
           </span>
         </button>
         <button type="button" onClick={() => onRemove(id)}>
@@ -62,7 +67,7 @@ function StationPlot({ station, row, forecastRow, avalanche, metrics, range, ope
                 {row.elevationFt != null && <span>{fmtNum(row.elevationFt, 0)} ft</span>}
                 {row.state && <span>{row.state}</span>}
                 {row.archived && <span className="badge archive">archived</span>}
-                <span>as of {fmtWhen(row.points?.at(-1)?.t)}</span>
+                <span>Updated {fmtWhen(row.observedAt || row.points?.at(-1)?.t)}</span>
                 {row.stale && <span>cached</span>}
               </p>
               {totals && (

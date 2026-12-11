@@ -31,8 +31,8 @@ Both upstreams allow browser CORS. The server still proxies them so it can retry
 Freshness:
 
 - Station catalogs are cached for 6 hours.
-- Observations are treated as fresh for 15 minutes. A plot can show a cache up to 6 hours old while a refresh is in flight.
-- The header shows NWAC and SNOTEL progress. Refresh clears the fresh window and walks the catalogs again.
+- Observations are treated as fresh for 15 minutes. A plot can show a cache up to 6 hours old while a background fetch is in flight.
+- The header shows NWAC and SNOTEL progress. Refresh refetches only the stations on the plots (at most once a minute each), updates those map pins, and shows each location's latest observation time.
 - Map pins color in as each station finishes. NWAC usually fills in within a minute. The full SNOTEL pass takes longer because AWDB is slow and sometimes drops requests.
 
 ## How new snow is derived

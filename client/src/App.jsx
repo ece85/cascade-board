@@ -24,6 +24,8 @@ export default function App() {
   const [limitMsg, setLimitMsg] = useState('')
   const [compact, setCompact] = useState(compactNow)
   const [sheetOpen, setSheetOpen] = useState(false)
+  const [refreshing, setRefreshing] = useState(false)
+  const [refreshError, setRefreshError] = useState('')
 
   useEffect(() => {
     persistState(state)
@@ -211,6 +213,64 @@ export default function App() {
     patch({ view })
   }
 
+  async function refreshPlots() {
+    if (refreshing) return
+    const ids = state.selected
+    if (!ids.length) {
+      setRefreshError('Select a station to refresh.')
+      return
+    }
+    setRefreshing(true)
+    setRefreshError('')
+    try {
+      const response = await fetch('/api/refresh', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids, hours }),
+      })
+      const data = await response.json()
+      if (!response.ok) throw new Error(data.error || 'Refresh failed')
+      const rows = data.stations || []
+      const failed = rows.filter((row) => row.error).map((row) => row.name || row.id)
+      setSeriesById((current) => {
+        const next = { ...current }
+        for (const row of rows) {
+          if (!row.error) next[row.id] = row
+        }
+        return next
+      })
+      setSummary((current) => {
+        if (!current) return current
+        const byId = { ...current.byId }
+        for (const row of data.stations || []) {
+          if (row.summary) byId[row.id] = row.summary
+        }
+        return { ...current, byId }
+      })
+      if (failed.length) setRefreshError(`Could not refresh ${failed.join(', ')}`)
+      fetch(`/api/forecast?ids=${encodeURIComponent(ids.join(','))}`)
+        .then((forecastResponse) => forecastResponse.json())
+        .then((forecastData) => {
+          const totals = new Map((forecastData.stations || []).map((row) => [row.id, row]))
+          const next = {}
+          for (const series of forecastData.series || []) {
+            next[series.id] = { points: series.points || [], totals: totals.get(series.id) || null, runTime: forecastData.runTime }
+          }
+          setForecastById((current) => ({ ...current, ...next }))
+          if (forecastData.runTime) setForecast(forecastData)
+        })
+        .catch(() => {})
+      fetch('/api/avalanche')
+        .then((avalancheResponse) => avalancheResponse.json())
+        .then((avalancheData) => setAvalanche(avalancheData))
+        .catch(() => {})
+    } catch (error) {
+      setRefreshError(error.message || 'Refresh failed')
+    } finally {
+      setRefreshing(false)
+    }
+  }
+
   return (
     <div className={compact ? 'app is-compact' : 'app'} data-compact={compact ? 'true' : 'false'}>
       <header className="top">
@@ -244,19 +304,19 @@ export default function App() {
               {tableOpen ? 'Hide table' : 'Show table'}
             </button>
           )}
-          <button
-            type="button"
-            onClick={() => {
-              fetch('/api/refresh', { method: 'POST' }).catch(() => {})
-            }}
-          >
-            Refresh
+          <button type="button" onClick={refreshPlots} disabled={refreshing} aria-busy={refreshing}>
+            {refreshing ? 'Refreshing…' : 'Refresh'}
           </button>
         </div>
       </header>
       {catalogError && <p className="banner">{catalogError}</p>}
       {summary?.lastError && <p className="banner">{summary.lastError}</p>}
       {forecast?.status === 'error' && forecast.error && <p className="banner">{forecast.error}</p>}
+      {refreshError && (
+        <p className="banner" role="alert" data-testid="refresh-error">
+          {refreshError}
+        </p>
+      )}
       <main>
         <div className={state.view === 'map' ? 'view map-layout' : 'view map-layout is-hidden'}>
           <MapView

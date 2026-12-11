@@ -11,17 +11,18 @@ function bandLabel(bands) {
   return BANDS.map(([key]) => dangerInfo(bands?.[key]).label).join(' / ')
 }
 
-export function PlotSummary({ avalanche, station, snow24 }) {
+export function PlotSummary({ avalanche, station, snow24, observedAt }) {
   const place = locationForecast(avalanche, station)
   const snow = snow24 == null || Number.isNaN(Number(snow24)) ? null : `${fmtNum(snow24)} in`
+  const when = observedAt ? `Updated ${fmtWhen(observedAt)}` : ''
   if (place.kind === 'loading') {
-    return <span className="plot-summary">Avalanche forecast loading{snow ? ` · 24h ${snow}` : ''}</span>
+    return <span className="plot-summary">Avalanche forecast loading{snow ? ` · 24h ${snow}` : ''}{when ? ` · ${when}` : ''}</span>
   }
   if (place.kind === 'error') {
-    return <span className="plot-summary">Avalanche forecast unavailable{snow ? ` · 24h ${snow}` : ''}</span>
+    return <span className="plot-summary">Avalanche forecast unavailable{snow ? ` · 24h ${snow}` : ''}{when ? ` · ${when}` : ''}</span>
   }
   if (place.kind === 'outside') {
-    return <span className="plot-summary">No NWAC forecast{snow ? ` · 24h ${snow}` : ''}</span>
+    return <span className="plot-summary">No NWAC forecast{snow ? ` · 24h ${snow}` : ''}{when ? ` · ${when}` : ''}</span>
   }
   const zone = place.zone
   const info = zone.offSeason ? dangerInfo(null) : dangerInfo(zone.overall)
@@ -37,6 +38,7 @@ export function PlotSummary({ avalanche, station, snow24 }) {
         {word}
       </span>
       {snow && <span>24h {snow}</span>}
+      {when && <span>{when}</span>}
     </span>
   )
 }

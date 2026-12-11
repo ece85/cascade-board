@@ -26,6 +26,15 @@ test('the server binds process.env.PORT on 0.0.0.0', () => {
   assert.match(source, /pool\(snotel,\s*4/)
 })
 
+test('plot refresh is scoped to the requested stations and rejects an empty list', () => {
+  const source = fs.readFileSync(new URL('./index.js', import.meta.url), 'utf8')
+  assert.match(source, /refreshPlotted/)
+  assert.match(source, /loadSeries\(station, \{ force: true \}\)/)
+  assert.match(source, /Station ids are required/)
+  const handler = source.slice(source.indexOf("app.post('/api/refresh'"), source.indexOf("app.get('/api/avalanche'"))
+  assert.doesNotMatch(handler, /startJob\(/)
+})
+
 test('no NWAC widget token is committed in server source', () => {
   const source = fs.readFileSync(new URL('./nwac.js', import.meta.url), 'utf8')
   assert.match(source, /getToken/)
