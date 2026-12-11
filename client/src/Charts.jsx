@@ -24,19 +24,29 @@ function formatTickValue(value) {
   return String(Math.round(value * 10) / 10).replace(/\.0$/, '')
 }
 
+function overlayList(overlay) {
+  if (!overlay) return []
+  return Array.isArray(overlay) ? overlay : [overlay]
+}
+
+function tipValue(point, item, markForecast) {
+  const value = point[item.key]
+  if (value == null || !Number.isFinite(value)) return null
+  let text = `${item.label} ${formatTickValue(value)}`
+  if (markForecast && point.forecast) text += ' forecast'
+  if (item.incrementKey) {
+    const increment = point[item.incrementKey]
+    text += increment == null || !Number.isFinite(increment) ? ' · this hour —' : ` · this hour ${formatTickValue(increment)}`
+  }
+  return text
+}
+
 export function chartTipText(point, series, overlay, tickRange) {
   if (!point) return null
-  const bits = (series || [])
-    .map((item) => {
-      const value = point[item.key]
-      if (value == null || !Number.isFinite(value)) return null
-      return `${item.label} ${formatTickValue(value)}${point.forecast && item.key !== 'precipSnowIn' ? ' forecast' : ''}`
-    })
-    .filter(Boolean)
-  if (overlay) {
-    const value = point[overlay.key]
-    if (value != null && Number.isFinite(value)) bits.push(`${overlay.label} ${formatTickValue(value)}`)
-  }
+  const bits = [
+    ...(series || []).map((item) => tipValue(point, item, true)),
+    ...overlayList(overlay).map((item) => tipValue(point, item, false)),
+  ].filter(Boolean)
   if (!bits.length) return null
   return `${fmtTick(point.t, tickRange)} · ${bits.join(' · ')}`
 }
@@ -74,16 +84,24 @@ export function TimeChart({ points, kind = 'line', series, lines = [], yLabel, m
     return () => observer.disconnect()
   }, [])
 
-  const activeLines = (lines || []).filter((item) => !hiddenLines.has(item.key))
+  const activeLeft = (lines || []).filter((item) => item.axis !== 'right' && !hiddenLines.has(item.key))
+  const activeRight = [...(overlay?.key ? [overlay] : []), ...(lines || []).filter((item) => item.axis === 'right')].filter(
+    (item) => !hiddenLines.has(item.key),
+  )
   const values = []
+  const rightValues = []
   for (const point of points || []) {
-    for (const item of [...series, ...activeLines]) {
+    for (const item of [...series, ...activeLeft]) {
       const value = point[item.key]
       if (value != null && Number.isFinite(value)) values.push(value)
     }
+    for (const item of activeRight) {
+      const value = point[item.key]
+      if (value != null && Number.isFinite(value)) rightValues.push(value)
+    }
   }
 
-  if (!points?.length || !values.length) {
+  if (!points?.length || (!values.length && !rightValues.length)) {
     return (
       <div className="chart" ref={ref}>
         <div className="chart-label">{yLabel}</div>
@@ -92,14 +110,9 @@ export function TimeChart({ points, kind = 'line', series, lines = [], yLabel, m
     )
   }
 
-  const overlayValues = []
-  if (overlay) {
-    for (const point of points || []) {
-      const value = point[overlay.key]
-      if (value != null && Number.isFinite(value)) overlayValues.push(value)
-    }
-  }
-  const overlayOn = overlayValues.length > 0
+  const overlayOn = rightValues.length > 0
+  const rightLabel =
+    activeRight.length === 1 ? activeRight[0].yLabel || activeRight[0].label : overlayOn ? 'Accumulated' : ''
 
   const height = 176
   const pad = {
@@ -110,14 +123,20 @@ export function TimeChart({ points, kind = 'line', series, lines = [], yLabel, m
   }
   const plotW = Math.max(20, width - pad.l - pad.r)
   const plotH = height - pad.t - pad.b
-  let low = min != null ? min : Math.min(...values)
-  let high = max != null ? max : Math.max(...values)
-  if (min == null) low -= (high - low || 1) * 0.08
-  if (max == null) high += (Math.max(...values) - Math.min(...values) || 1) * 0.1
-  if (high <= low) high = low + 1
+  let low = 0
+  let high = 1
+  if (values.length) {
+    low = min != null ? min : Math.min(...values)
+    high = max != null ? max : Math.max(...values)
+    if (min == null) low -= (high - low || 1) * 0.08
+    if (max == null) high += (Math.max(...values) - Math.min(...values) || 1) * 0.1
+    if (high <= low) high = low + 1
+  }
 
-  let overlayLow = overlay?.min != null ? overlay.min : Math.min(...overlayValues)
-  let overlayHigh = overlay?.max != null ? overlay.max : Math.max(...overlayValues)
+  const pinnedMin = activeRight.reduce((lowest, item) => (item.min != null ? Math.min(lowest, item.min) : lowest), Infinity)
+  let overlayLow = Number.isFinite(pinnedMin) ? pinnedMin : Math.min(...rightValues)
+  let overlayHigh = rightValues.length ? Math.max(...rightValues) : overlayLow + 1
+  if (overlay?.max != null) overlayHigh = Math.max(overlayHigh, overlay.max)
   if (!(overlayHigh > overlayLow)) overlayHigh = overlayLow + 1
 
   const t0 = points[0].t
@@ -157,16 +176,16 @@ export function TimeChart({ points, kind = 'line', series, lines = [], yLabel, m
     }
     return path
   }
-  const overlayPath = () => {
+  const pathOn = (key, yOf) => {
     let path = ''
     let drawing = false
     for (const point of points) {
-      const value = point[overlay.key]
+      const value = point[key]
       if (value == null || !Number.isFinite(value)) {
         drawing = false
         continue
       }
-      path += `${drawing ? 'L' : 'M'}${x(point.t).toFixed(1)},${yRight(value).toFixed(1)}`
+      path += `${drawing ? 'L' : 'M'}${x(point.t).toFixed(1)},${yOf(value).toFixed(1)}`
       drawing = true
     }
     return path
@@ -186,7 +205,7 @@ export function TimeChart({ points, kind = 'line', series, lines = [], yLabel, m
       setTip(null)
       return
     }
-    setTip(chartTipText(point, [...series, ...activeLines], overlayOn ? overlay : null, tickRange))
+    setTip(chartTipText(point, [...series, ...activeLeft], overlayOn ? activeRight : null, tickRange))
   }
 
   function toggleLine(key) {
@@ -202,7 +221,7 @@ export function TimeChart({ points, kind = 'line', series, lines = [], yLabel, m
     <div className="chart" ref={ref}>
       <div className={overlayOn ? 'chart-label has-overlay' : 'chart-label'}>
         <span>{yLabel}</span>
-        {overlayOn && <span className="chart-label-right">{overlay.yLabel || overlay.label}</span>}
+        {overlayOn && <span className="chart-label-right">{rightLabel}</span>}
       </div>
       <svg
         ref={svgRef}
@@ -253,7 +272,7 @@ export function TimeChart({ points, kind = 'line', series, lines = [], yLabel, m
               <path d={linePath(item.key, true)} fill="none" stroke={item.color} strokeWidth="1.7" strokeDasharray="6 4" />
             </g>
           ))}
-        {activeLines.map((item) => {
+        {activeLeft.map((item) => {
           const d = linePath(item.key, false)
           if (!d) return null
           return (
@@ -271,20 +290,25 @@ export function TimeChart({ points, kind = 'line', series, lines = [], yLabel, m
             </g>
           )
         })}
-        {overlayOn && (
-          <g>
-            <path d={overlayPath()} fill="none" stroke="#1c140c" strokeWidth="4.4" strokeLinejoin="round" strokeLinecap="round" />
-            <path
-              d={overlayPath()}
-              fill="none"
-              stroke={overlay.color}
-              strokeWidth="2.2"
-              strokeLinejoin="round"
-              strokeLinecap="round"
-              data-series={overlay.key}
-            />
-          </g>
-        )}
+        {overlayOn &&
+          activeRight.map((item) => {
+            const d = pathOn(item.key, yRight)
+            if (!d) return null
+            return (
+              <g key={item.key}>
+                <path d={d} fill="none" stroke="#1c140c" strokeWidth="4.4" strokeLinejoin="round" strokeLinecap="round" />
+                <path
+                  d={d}
+                  fill="none"
+                  stroke={item.color}
+                  strokeWidth="2.2"
+                  strokeLinejoin="round"
+                  strokeLinecap="round"
+                  data-series={item.key}
+                />
+              </g>
+            )
+          })}
         {overlayOn &&
           overlayTicks.map((tick) => (
             <text key={`overlay-${tick}`} x={width - pad.r + 6} y={yRight(tick) + 3} textAnchor="start" className="tick tick-overlay">
@@ -339,12 +363,15 @@ export function TimeChart({ points, kind = 'line', series, lines = [], yLabel, m
             forecast
           </span>
         )}
-        {overlayOn && (
-          <span>
-            <i style={{ background: overlay.color }} />
-            {overlay.label}
-          </span>
-        )}
+        {overlayOn &&
+          activeRight
+            .filter((item) => item.axis !== 'right')
+            .map((item) => (
+              <span key={item.key}>
+                <i style={{ background: item.color }} />
+                {item.label}
+              </span>
+            ))}
         {(lines || []).map((item) => (
           <button
             key={item.key}

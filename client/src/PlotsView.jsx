@@ -5,9 +5,11 @@ import { METRICS, RANGES, fmtNum, fmtWhen, matchesQuery, withForecast } from './
 import { applyForecastAccum } from './snow'
 
 export const PRECIP_SNOW_LINE = {
-  key: 'precipSnowIn',
+  key: 'precipSnowCumIn',
+  incrementKey: 'precipSnowIn',
   color: '#f15bb5',
-  label: 'Snow from precip (10:1)',
+  label: 'Snow from precip (10:1), cumulative',
+  axis: 'right',
 }
 
 export const NEW_SNOW_CHART = {

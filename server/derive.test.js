@@ -4,6 +4,7 @@ import {
   buildSeries,
   chooseAirTemp,
   cleanDepth,
+  cumulativeCarry,
   cumulativeInWindow,
   deriveNewSnow,
   elevationFromVariable,
@@ -169,6 +170,35 @@ test('a one-hour 47 in board spike does not become new snow', () => {
 test('SNOTEL accumulator noise does not invent precipitation', () => {
   assert.deepEqual(precipHoursFromCumulative([10, 10.2, 10.1, 11]), [0, 0.2, 0, 0.8])
   assert.deepEqual(cumulativeInWindow([0.1, null, 0.2]), [0.1, 0.1, 0.3])
+})
+
+test('precip-snow cumulative starts at 0 inside the plotted window and carries through missing hours', () => {
+  assert.deepEqual(cumulativeCarry([null, 1, null, 0.5, 0]), [0, 1, 1, 1.5, 1.5])
+  const points = [0, 1, 2, 3, 4].map((index) => ({
+    t: index * HOUR,
+    precipHourIn: 0.1,
+    precipSnowIn: [2, null, 1, null, 0.5][index],
+    newSnowIn: 0,
+    newSnowEst: false,
+    depthIn: 1,
+    tempF: 30,
+    windMph: 1,
+    gustMph: 2,
+    windDir: 10,
+    sweIn: null,
+  }))
+  const sliced = projectWindow({ points }, HOUR, 4 * HOUR)
+  assert.deepEqual(
+    sliced.map((point) => point.precipSnowCumIn),
+    [0, 1, 1, 1.5],
+  )
+  assert.equal(sliced[0].precipSnowIn, null)
+  const plain = projectWindow(
+    { points: points.map(({ precipSnowIn, ...point }) => point) },
+    0,
+    4 * HOUR,
+  )
+  assert.equal('precipSnowCumIn' in plain[0], false)
 })
 
 test('projectWindow cumulative precip starts over at the left edge', () => {

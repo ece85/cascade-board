@@ -61,20 +61,23 @@ describe('new snow chart', () => {
     expect(chartTipText(points[0], NEW_SNOW_CHART.series, NEW_SNOW_CHART.overlay, '7d')).not.toMatch(/Forecast accumulated/)
   })
 
-  it('draws snow from precip on an NWAC new-snow plot and lets the legend hide it', () => {
+  it('draws cumulative snow from precip on the shared accumulated axis and lets the legend hide it', () => {
     class Observer {
       observe() {}
       disconnect() {}
     }
     globalThis.ResizeObserver = Observer
     const points = [
-      { t: Date.parse('2026-12-10T20:00:00Z'), newSnowIn: 0, precipSnowIn: 0, tempF: 35 },
-      { t: Date.parse('2026-12-10T21:00:00Z'), newSnowIn: 0.2, precipSnowIn: 1.1, tempF: 30 },
-      { t: Date.parse('2026-12-10T22:00:00Z'), newSnowIn: null, precipSnowIn: null, tempF: null },
+      { t: Date.parse('2026-12-10T20:00:00Z'), newSnowIn: 0.2, precipSnowIn: 0, precipSnowCumIn: 0, forecastAccumIn: null },
+      { t: Date.parse('2026-12-10T21:00:00Z'), newSnowIn: 0.2, precipSnowIn: 1.1, precipSnowCumIn: 1.1, forecastAccumIn: null },
+      { t: Date.parse('2026-12-10T22:00:00Z'), newSnowIn: 0, precipSnowIn: null, precipSnowCumIn: 1.1, forecastAccumIn: null },
+      { t: Date.parse('2026-12-11T00:00:00Z'), newSnowIn: 0.4, forecast: true, forecastAccumIn: 2.5 },
     ]
+    const big = points.map((point, index) => (index === points.length - 1 ? { ...point, forecastAccumIn: 12 } : point))
+    big[1] = { ...big[1], precipSnowCumIn: 12 }
     render(
       createElement(TimeChart, {
-        points,
+        points: big,
         now: points[2].t,
         kind: NEW_SNOW_CHART.kind,
         yLabel: NEW_SNOW_CHART.yLabel,
@@ -84,20 +87,23 @@ describe('new snow chart', () => {
         overlay: NEW_SNOW_CHART.overlay,
       }),
     )
-    const path = document.querySelector('path[data-series="precipSnowIn"]')
+    const path = document.querySelector('path[data-series="precipSnowCumIn"]')
     expect(path).toBeTruthy()
     expect(path.getAttribute('stroke')).toBe('#f15bb5')
     expect(path.getAttribute('d')).toMatch(/^M/)
-    const toggle = screen.getByRole('button', { name: 'Snow from precip (10:1)' })
+    expect(screen.getByText('Accumulated')).toBeTruthy()
+    const ticks = [...document.querySelectorAll('.tick-overlay')].map((node) => Number(node.textContent))
+    expect(Math.max(...ticks)).toBeGreaterThanOrEqual(12)
+    const toggle = screen.getByRole('button', { name: 'Snow from precip (10:1), cumulative' })
     expect(toggle.getAttribute('aria-pressed')).toBe('true')
-    expect(chartTipText(points[1], [...NEW_SNOW_CHART.series, ...NEW_SNOW_CHART.lines], null, '24h')).toMatch(
-      /Snow from precip \(10:1\) 1\.1/,
-    )
-    expect(chartTipText(points[2], [...NEW_SNOW_CHART.series, ...NEW_SNOW_CHART.lines], null, '24h')).toBeNull()
+    const right = [NEW_SNOW_CHART.overlay, ...NEW_SNOW_CHART.lines]
+    expect(chartTipText(big[1], NEW_SNOW_CHART.series, right, '24h')).toMatch(/Snow from precip \(10:1\), cumulative 12 · this hour 1\.1/)
+    expect(chartTipText(points[2], NEW_SNOW_CHART.series, right, '24h')).toMatch(/this hour —/)
     fireEvent.click(toggle)
     expect(toggle.getAttribute('aria-pressed')).toBe('false')
-    expect(document.querySelector('path[data-series="precipSnowIn"]')).toBeNull()
+    expect(document.querySelector('path[data-series="precipSnowCumIn"]')).toBeNull()
+    expect(screen.getAllByText('Forecast accumulated').length).toBeGreaterThan(0)
     fireEvent.click(toggle)
-    expect(document.querySelector('path[data-series="precipSnowIn"]')).toBeTruthy()
+    expect(document.querySelector('path[data-series="precipSnowCumIn"]')).toBeTruthy()
   })
 })

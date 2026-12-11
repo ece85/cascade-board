@@ -203,6 +203,15 @@ export function cumulativeInWindow(hours) {
   })
 }
 
+/** Running total that starts at 0. A missing hour adds nothing and does not break the total. */
+export function cumulativeCarry(hours) {
+  let sum = 0
+  return (hours || []).map((value) => {
+    if (value != null && Number.isFinite(value)) sum += value
+    return round(sum, 2)
+  })
+}
+
 /** Air temperature only. Soil and equipment temperatures are not candidates. */
 export function isAirTempName(name) {
   return name === 'air_temp' || /^air_temp(?:_\d+|_set_\d+)$/.test(name || '')
@@ -375,5 +384,11 @@ export function summarize(series, now = Date.now()) {
 export function projectWindow(series, startMs, endMs) {
   const points = series.points.filter((point) => point.t >= startMs && point.t <= endMs + 60 * 1000)
   const precip = cumulativeInWindow(points.map((point) => point.precipHourIn))
-  return points.map((point, index) => ({ ...point, precipCumIn: precip[index] }))
+  const hasPrecipSnow = points.some((point) => Object.prototype.hasOwnProperty.call(point, 'precipSnowIn'))
+  const precipSnow = hasPrecipSnow ? cumulativeCarry(points.map((point) => point.precipSnowIn)) : null
+  return points.map((point, index) => ({
+    ...point,
+    precipCumIn: precip[index],
+    ...(precipSnow ? { precipSnowCumIn: precipSnow[index] } : {}),
+  }))
 }
