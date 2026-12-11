@@ -76,6 +76,177 @@ function readSignedBits(buffer, bitOffset, count) {
   return value
 }
 
+function readBits(buffer, bitOffset, count) {
+  let value = 0
+  for (let bit = 0; bit < count; bit += 1) {
+    const position = bitOffset + bit
+    const byte = buffer[position >> 3] || 0
+    value = value * 2 + ((byte >> (7 - (position & 7))) & 1)
+  }
+  return value
+}
+
+function signMagnitudeBits(value, bits) {
+  if (bits <= 1) return 0
+  const half = 2 ** (bits - 1)
+  const sign = Math.floor(value / half)
+  const magnitude = value - sign * half
+  return sign ? -magnitude : magnitude
+}
+
+function alignOctet(bit) {
+  return bit % 8 === 0 ? bit : bit + (8 - (bit % 8))
+}
+
+// Template 5.2 is complex packing. Template 5.3 is the same packing after
+// first- or second-order spatial differencing, which is what the full
+// GFS 0.25° files on AWS Open Data use. The NOMADS regional filter still
+// arrives as template 5.0 and stays on unpackSimple.
+export function unpackComplex(section5, section6, section7, points) {
+  if (!section5 || section5[4] !== 5) throw new Error('Missing GRIB section 5')
+  if (!section7 || section7[4] !== 7) throw new Error('Missing GRIB section 7')
+  const template = section5.readUInt16BE(9)
+  if (template !== 2 && template !== 3) throw new Error(`Unsupported packing template ${template}`)
+  const reference = section5.readFloatBE(11)
+  const binaryScale = signMagnitude(section5.readUInt16BE(15))
+  const decimalScale = signMagnitude(section5.readUInt16BE(17))
+  const referenceBits = section5[19]
+  const missingMgmt = section5[22]
+  const groups = section5.readUInt32BE(31)
+  const widthRef = section5[35]
+  const widthBits = section5[36]
+  const lengthRef = section5.readUInt32BE(37)
+  const lengthInc = section5[41]
+  const lengthLast = section5.readUInt32BE(42)
+  const lengthBits = section5[46]
+  const order = template === 3 ? section5[47] : 0
+  const extraOctets = template === 3 ? section5[48] : 0
+  if (template === 3 && order !== 1 && order !== 2) throw new Error(`Unsupported spatial difference order ${order}`)
+  if (template === 3 && (extraOctets < 1 || extraOctets > 4)) throw new Error(`Bad spatial descriptor width ${extraOctets}`)
+
+  const bitmap = presentBitmap(section6, points)
+  const presentCount = bitmap ? bitmap.reduce((sum, on) => sum + (on ? 1 : 0), 0) : points
+  const divisor = 10 ** decimalScale
+  const binary = 2 ** binaryScale
+  const scale = (packed) => (reference + packed * binary) / divisor
+  if (groups === 0) {
+    const values = new Array(points)
+    values.fill(reference)
+    return values
+  }
+
+  const data = section7.subarray(5)
+  let bit = 0
+  let first = 0
+  let second = 0
+  let bias = 0
+  if (template === 3) {
+    const descriptorBits = extraOctets * 8
+    first = readBits(data, bit, descriptorBits)
+    bit += descriptorBits
+    if (order === 2) {
+      second = readBits(data, bit, descriptorBits)
+      bit += descriptorBits
+    }
+    bias = signMagnitudeBits(readBits(data, bit, descriptorBits), descriptorBits)
+    bit += descriptorBits
+  }
+
+  const refs = new Array(groups)
+  for (let group = 0; group < groups; group += 1) {
+    refs[group] = referenceBits ? readBits(data, bit, referenceBits) : 0
+    bit += referenceBits
+  }
+  bit = alignOctet(bit)
+  const widths = new Array(groups)
+  for (let group = 0; group < groups; group += 1) {
+    const stored = widthBits ? readBits(data, bit, widthBits) : 0
+    bit += widthBits
+    widths[group] = stored + widthRef
+    if (widths[group] > 32) throw new Error(`Group width ${widths[group]} is too wide`)
+  }
+  bit = alignOctet(bit)
+  const lengths = new Array(groups)
+  for (let group = 0; group < groups; group += 1) {
+    const stored = lengthBits ? readBits(data, bit, lengthBits) : 0
+    bit += lengthBits
+    lengths[group] = group === groups - 1 ? lengthLast : stored * lengthInc + lengthRef
+  }
+  bit = alignOctet(bit)
+
+  const scaled = new Array(presentCount)
+  let cursor = 0
+  const primary = missingMgmt ? 2 ** referenceBits - 1 : null
+  for (let group = 0; group < groups; group += 1) {
+    const width = widths[group]
+    const ones = width ? 2 ** width - 1 : 0
+    for (let index = 0; index < lengths[group]; index += 1) {
+      if (cursor >= presentCount) throw new Error('Complex packing produced more values than the grid')
+      if (width === 0) {
+        scaled[cursor] = missingMgmt && refs[group] === primary ? null : refs[group]
+      } else {
+        const packed = readBits(data, bit, width)
+        bit += width
+        if (missingMgmt && (packed === ones || (missingMgmt === 2 && packed === ones - 1))) scaled[cursor] = null
+        else scaled[cursor] = refs[group] + packed
+      }
+      cursor += 1
+    }
+  }
+  if (cursor !== presentCount) throw new Error(`Complex packing produced ${cursor} values for ${presentCount} points`)
+
+  if (template === 3) {
+    const seeds = order === 2 ? [first, second] : [first]
+    let seeded = 0
+    let previous = 0
+    let before = 0
+    for (let index = 0; index < scaled.length; index += 1) {
+      if (scaled[index] == null) continue
+      if (seeded < seeds.length) {
+        scaled[index] = seeds[seeded]
+        before = previous
+        previous = scaled[index]
+        seeded += 1
+        continue
+      }
+      const difference = scaled[index]
+      const restored = order === 1 ? difference + previous + bias : difference + 2 * previous - before + bias
+      before = previous
+      previous = restored
+      scaled[index] = restored
+    }
+  }
+
+  const values = new Array(points)
+  if (!bitmap) {
+    for (let index = 0; index < points; index += 1) values[index] = scaled[index] == null ? null : scale(scaled[index])
+    return values
+  }
+  let packedIndex = 0
+  for (let index = 0; index < points; index += 1) {
+    if (!bitmap[index]) {
+      values[index] = null
+      continue
+    }
+    const packed = scaled[packedIndex]
+    packedIndex += 1
+    values[index] = packed == null ? null : scale(packed)
+  }
+  return values
+}
+
+function presentBitmap(section6, points) {
+  if (!section6 || section6.length < 6 || section6[5] === 255) return null
+  if (section6[5] !== 0) throw new Error(`Unsupported bitmap indicator ${section6[5]}`)
+  const bits = section6.subarray(6)
+  const mask = new Array(points)
+  for (let index = 0; index < points; index += 1) {
+    const byte = bits[index >> 3] || 0
+    mask[index] = ((byte >> (7 - (index & 7))) & 1) === 1
+  }
+  return mask
+}
+
 export function unpackSimple(section5, section7, points) {
   if (!section5 || section5[4] !== 5) throw new Error('Missing GRIB section 5')
   if (!section7 || section7[4] !== 7) throw new Error('Missing GRIB section 7')
@@ -142,7 +313,11 @@ export function decodeMessage(message) {
   const sections = sectionMap(message)
   const grid = parseGrid(sections[3])
   const product = parseProduct(sections[4])
-  const values = unpackSimple(sections[5], sections[7], grid.points)
+  const template = sections[5]?.readUInt16BE(9)
+  const values =
+    template === 2 || template === 3
+      ? unpackComplex(sections[5], sections[6], sections[7], grid.points)
+      : unpackSimple(sections[5], sections[7], grid.points)
   return { grid, product, values }
 }
 

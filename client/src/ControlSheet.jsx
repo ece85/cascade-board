@@ -1,4 +1,5 @@
 import { BASEMAPS, METRICS, RANGES, STATS, fmtNum, matchesQuery } from './format'
+import { FORECAST_MODELS } from './models'
 
 export default function ControlSheet({
   open,
@@ -21,6 +22,8 @@ export default function ControlSheet({
   limitMsg,
   tableOpen,
   onTable,
+  model,
+  onModel,
 }) {
   if (!open) return null
   const list = stations.filter((station) => matchesQuery(station, search))
@@ -39,6 +42,13 @@ export default function ControlSheet({
           <button type="button" onClick={onClose}>
             Done
           </button>
+        </div>
+        <div className="segmented" role="group" aria-label="Forecast model">
+          {FORECAST_MODELS.map((item) => (
+            <button key={item.id} type="button" aria-pressed={model === item.id} onClick={() => onModel(item.id)}>
+              {item.short}
+            </button>
+          ))}
         </div>
         <div className="segmented" role="group" aria-label="Source">
           {['all', 'nwac', 'snotel'].map((item) => (

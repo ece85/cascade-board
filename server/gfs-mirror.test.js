@@ -1,0 +1,47 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { gfsFileName, gfsIdxRanges, gfsObjectUrl, isGfsServerError, parseGfsIdx } from './gfs-mirror.js'
+
+const IDX = [
+  '1:0:d=2026121018:TMP:2 mb:3 hour fcst:',
+  '10:1000:d=2026121018:TMP:2 m above ground:3 hour fcst:',
+  '11:5000:d=2026121018:UGRD:10 m above ground:3 hour fcst:',
+  '12:9000:d=2026121018:APCP:surface:0-3 hour acc fcst:',
+  '13:9400:d=2026121018:APCP:surface:0-3 hour acc fcst:',
+  '14:9800:d=2026121018:CSNOW:surface:3 hour fcst:',
+  '15:10000:d=2026121018:HGT:500 mb:3 hour fcst:',
+].join('\n')
+
+test('the GFS index selects surface messages and the byte range of each one', () => {
+  const rows = parseGfsIdx(IDX)
+  const ranges = gfsIdxRanges(rows)
+  const tmp = ranges.find((range) => range.variable === 'TMP')
+  assert.equal(tmp.level, '2 m above ground')
+  assert.equal(tmp.offset, 1000)
+  assert.equal(tmp.end, 5000)
+  const precip = ranges.filter((range) => range.variable === 'APCP')
+  assert.equal(precip.length, 2)
+  assert.equal(precip[0].end, 9400)
+  assert.equal(precip[1].end, 9800)
+  assert.equal(ranges.some((range) => range.level === '2 mb'), false)
+  assert.equal(ranges.some((range) => range.level === '500 mb'), false)
+})
+
+test('the mirror URL is the public AWS object for that cycle and hour', () => {
+  const cycle = { ymd: '20261210', hh: '18' }
+  assert.equal(gfsFileName(cycle, 3), 'gfs.20261210/18/atmos/gfs.t18z.pgrb2.0p25.f003')
+  assert.equal(
+    gfsObjectUrl(cycle, 384),
+    'https://noaa-gfs-bdp-pds.s3.amazonaws.com/gfs.20261210/18/atmos/gfs.t18z.pgrb2.0p25.f384',
+  )
+})
+
+test('only HTTP 5xx sends GFS to the mirror', () => {
+  const server = new Error('HTTP 503 for https://nomads.ncep.noaa.gov/cgi-bin/filter')
+  server.status = 503
+  assert.equal(isGfsServerError(server), true)
+  assert.equal(isGfsServerError(new Error('HTTP 500 from upstream')), true)
+  const missing = new Error('HTTP 404')
+  missing.status = 404
+  assert.equal(isGfsServerError(missing), false)
+})

@@ -200,7 +200,7 @@ export default function MapView({ active, stations, summary, forecast, stat, bas
         </div>
         <p className="overlay-note">
           {forecastStat
-            ? 'Inches of GFS 0.25° snow at the nearest grid cell. Gray means that forecast is not in yet.'
+            ? `Inches of ${forecast?.modelLabel || 'forecast'} snow at the nearest grid cell. Gray means that forecast is not in yet.`
             : 'Gray pins have no reading for this stat. A tilde means new snow is estimated. Labels appear as you zoom in.'}
         </p>
       </div>
@@ -216,7 +216,9 @@ export default function MapView({ active, stations, summary, forecast, stat, bas
               <span>{cap}+ in</span>
             </div>
             <p className="overlay-note">
-              {forecastStat ? 'Inches of GFS 0.25° snow. Gray means the forecast is not in yet.' : 'Gray has no reading. A tilde means estimated new snow.'}
+              {forecastStat
+                ? `Inches of ${forecast?.modelLabel || 'forecast'} snow. Gray means the forecast is not in yet.`
+                : 'Gray has no reading. A tilde means estimated new snow.'}
             </p>
           </div>
         )}

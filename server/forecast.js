@@ -1,7 +1,10 @@
 import { accumulateSnow, FORECAST_WINDOWS, HOUR_MS } from '../client/src/snow.js'
 import { readJson, writeJson } from './cache.js'
+import { cleanErrorMessage, hasForecastData, retainForecast, retryDelay } from './forecast-keep.js'
+import { fetchGfsMirrorHour, gfsMirrorHasHour, isGfsServerError } from './gfs-mirror.js'
 import { decodeGrib, gridIndex } from './grib2.js'
-import { USER_AGENT, fetchBuffer, fetchText } from './http.js'
+import { fetchBuffer, fetchText } from './http.js'
+import { fetchOpenMeteo, OPEN_METEO_SNOW_NOTE } from './openmeteo.js'
 
 export { accumulateSnow, HOUR_MS }
 
@@ -18,26 +21,73 @@ export { accumulateSnow, HOUR_MS }
 
 export const MODEL_ID = 'gfs_pgrb2_0p25'
 export const MODEL_LABEL = 'GFS 0.25°'
-export const SOURCE = 'NOAA NOMADS gfs.tCCz.pgrb2.0p25'
+export const SOURCE = 'NOAA NOMADS gfs.tCCz.pgrb2.0p25, with the AWS Open Data noaa-gfs-bdp-pds mirror when NOMADS returns 5xx'
 export const SNOW_RATIO = 10
 export const HORIZON_HOURS = 384
 export const CHECK_INTERVAL_MS = HOUR_MS
+export const GFS_SNOW_NOTE =
+  'Snow is 10:1 from precipitation while GFS categorical snow is on, or while 2 m temperature is at or below freezing if that flag is missing.'
 
-const CACHE_NAME = 'forecast-gfs025.json'
+export const MODELS = {
+  gfs_pgrb2_0p25: {
+    id: MODEL_ID,
+    label: MODEL_LABEL,
+    short: 'GFS',
+    source: SOURCE,
+    snowRatio: SNOW_RATIO,
+    snowNote: GFS_SNOW_NOTE,
+    horizonHours: HORIZON_HOURS,
+    cache: 'forecast-gfs025.json',
+  },
+  ecmwf_ifs025: {
+    id: 'ecmwf_ifs025',
+    label: 'ECMWF IFS 0.25°',
+    short: 'Euro',
+    source: 'Open-Meteo ecmwf_ifs025, native 3-hour steps',
+    snowRatio: null,
+    snowNote: OPEN_METEO_SNOW_NOTE,
+    horizonHours: 240,
+    cache: 'forecast-ecmwf-ifs025.json',
+  },
+  ecmwf_aifs025_single: {
+    id: 'ecmwf_aifs025_single',
+    label: 'ECMWF AIFS 0.25°',
+    short: 'AI',
+    source: 'Open-Meteo ecmwf_aifs025_single, native 6-hour steps',
+    snowRatio: null,
+    snowNote: OPEN_METEO_SNOW_NOTE,
+    horizonHours: 240,
+    cache: 'forecast-ecmwf-aifs025.json',
+  },
+}
+
+const MODEL_ALIAS = { ecmwf_aifs025: 'ecmwf_aifs025_single' }
+
+export function resolveModel(id) {
+  const key = MODEL_ALIAS[id] || id
+  return MODELS[key] ? key : MODEL_ID
+}
 const BBOX = { left: -125.5, right: -116, top: 49.5, bottom: 41.5 }
-const FETCH_CONCURRENCY = 4
+const FETCH_CONCURRENCY = 2
 const FETCH_GAP_MS = 120
 
-let record = loadCached()
-let running = false
 let stationLoader = null
 let nextSlot = 0
+const running = {}
+const attempts = {}
+const timers = {}
 
-function loadCached() {
-  const cached = readJson(CACHE_NAME)
-  if (!cached?.runTime || !cached.stations) return { status: 'empty', stations: {} }
-  return { ...cached, status: cached.status || 'ready', stale: true }
+function emptyRecord() {
+  return { status: 'empty', stations: {} }
 }
+
+function loadCached(name) {
+  const cached = readJson(name)
+  if (!hasForecastData(cached)) return emptyRecord()
+  return { ...cached, status: cached.status === 'error' ? 'stale' : cached.status || 'ready', stale: true }
+}
+
+const records = Object.fromEntries(Object.values(MODELS).map((model) => [model.id, loadCached(model.cache)]))
 
 export function forecastLeadHours() {
   const hours = []
@@ -92,21 +142,30 @@ async function pace() {
   if (wait) await sleep(wait)
 }
 
-async function fetchGrib(url) {
-  let last
-  for (let attempt = 0; attempt < 3; attempt += 1) {
+async function fetchHourBuffer(cycle, hour, mirror) {
+  if (!mirror.useS3) {
     try {
       await pace()
-      const buffer = await fetchBuffer(url, { timeout: 45000 })
-      if (buffer.slice(0, 4).toString('ascii') !== 'GRIB') throw new Error('NOMADS did not return GRIB')
+      const buffer = await fetchBuffer(filterUrl(cycle, hour), { timeout: 45000 })
+      if (buffer.slice(0, 4).toString('ascii') !== 'GRIB') {
+        const error = new Error('NOMADS did not return GRIB')
+        error.status = 502
+        throw error
+      }
       return buffer
     } catch (error) {
       if (error.status === 404) return null
-      last = error
-      await sleep(400 * 2 ** attempt)
+      if (!isGfsServerError(error)) throw error
+      mirror.useS3 = true
+      console.warn(`NOMADS failed (${cleanErrorMessage(error)}); GFS fallback is AWS Open Data`)
     }
   }
-  throw last
+  try {
+    return await fetchGfsMirrorHour(cycle, hour)
+  } catch (error) {
+    if (error.status === 404) return null
+    throw error
+  }
 }
 
 export function sampleHour(messages, index) {
@@ -173,7 +232,7 @@ function round2(value) {
   return Math.round(value * 100) / 100
 }
 
-export function describeForecast(source, ids = [], now = Date.now()) {
+export function describeForecast(source, ids = [], now = Date.now(), meta = null) {
   const wanted = new Set((ids || []).map((id) => String(id).trim()).filter(Boolean).slice(0, 8))
   const stations = []
   const series = []
@@ -190,9 +249,10 @@ export function describeForecast(source, ids = [], now = Date.now()) {
     if (wanted.has(id)) series.push({ id, points: Array.isArray(steps) ? steps : [] })
   }
   return {
-    model: MODEL_ID,
-    modelLabel: MODEL_LABEL,
-    source: SOURCE,
+    model: meta?.id || source?.model || MODEL_ID,
+    modelLabel: meta?.label || source?.modelLabel || MODEL_LABEL,
+    shortLabel: meta?.short || 'GFS',
+    source: meta?.source || SOURCE,
     runTime: source?.runTime ?? null,
     fetchedAt: source?.fetchedAt ?? null,
     asOf: now,
@@ -200,27 +260,58 @@ export function describeForecast(source, ids = [], now = Date.now()) {
     status: source?.status || 'empty',
     error: source?.error ?? null,
     elevationAdjusted: false,
-    snowRatio: SNOW_RATIO,
-    horizonHours: HORIZON_HOURS,
+    snowRatio: meta?.snowRatio === undefined ? SNOW_RATIO : meta.snowRatio,
+    snowNote: meta?.snowNote || GFS_SNOW_NOTE,
+    horizonHours: meta?.horizonHours || HORIZON_HOURS,
     hoursReceived: source?.hoursReceived ?? null,
     stations,
     ...(wanted.size ? { series } : {}),
   }
 }
 
-export function forecastPayload(ids = [], now = Date.now()) {
-  return describeForecast(record, ids, now)
+export function selectModelPayload(store, requested, ids = [], now = Date.now()) {
+  const id = resolveModel(requested)
+  const meta = MODELS[id]
+  const body = describeForecast(store?.[id], ids, now, meta)
+  body.models = Object.values(MODELS).map((model) => {
+    const record = store?.[model.id] || {}
+    return {
+      id: model.id,
+      label: model.label,
+      short: model.short,
+      status: record.status || 'empty',
+      stale: Boolean(record.stale),
+      error: record.error || null,
+      runTime: record.runTime ?? null,
+    }
+  })
+  return body
+}
+
+export function forecastPayload(ids = [], now = Date.now(), requested = MODEL_ID) {
+  return selectModelPayload(records, requested, ids, now)
+}
+
+async function cycleSource(cycle) {
+  const url = `https://nomads.ncep.noaa.gov/pub/data/nccf/com/gfs/prod/gfs.${cycle.ymd}/${cycle.hh}/atmos/`
+  try {
+    const listing = await fetchText(url, { timeout: 20000 })
+    if (listing.includes('pgrb2.0p25.f384')) return 'nomads'
+  } catch {
+    /* NOMADS listing failed; the public S3 mirror may still have the run. */
+  }
+  try {
+    if (await gfsMirrorHasHour(cycle, HORIZON_HOURS)) return 's3'
+  } catch {
+    /* try the previous cycle */
+  }
+  return null
 }
 
 async function latestCompleteCycle(now) {
   for (const cycle of cycleCandidates(now)) {
-    const url = `https://nomads.ncep.noaa.gov/pub/data/nccf/com/gfs/prod/gfs.${cycle.ymd}/${cycle.hh}/atmos/`
-    try {
-      const listing = await fetchText(url, { timeout: 20000 })
-      if (listing.includes(`pgrb2.0p25.f384`)) return cycle
-    } catch {
-      /* try the previous cycle */
-    }
+    const via = await cycleSource(cycle)
+    if (via) return { ...cycle, via }
   }
   return null
 }
@@ -244,10 +335,11 @@ async function ingest(cycle, stations) {
   const placed = []
   let received = 0
   let failed = 0
+  const mirror = { useS3: cycle.via === 's3' }
   await pool(hours, FETCH_CONCURRENCY, async (hour) => {
     let buffer
     try {
-      buffer = await fetchGrib(filterUrl(cycle, hour))
+      buffer = await fetchHourBuffer(cycle, hour, mirror)
     } catch (error) {
       failed += 1
       console.warn(`GFS f${hour} ${error.message}`)
@@ -308,42 +400,69 @@ async function ingest(cycle, stations) {
   }
 }
 
-async function refresh() {
-  if (running) return
-  running = true
+function schedule(id, delay) {
+  clearTimeout(timers[id])
+  const timer = setTimeout(() => void refreshModel(id), delay)
+  if (typeof timer.unref === 'function') timer.unref()
+  timers[id] = timer
+}
+
+async function ingestGfs(stations) {
+  const cycle = await latestCompleteCycle()
+  if (!cycle) throw new Error('No complete GFS 0.25° run is published')
+  const current = records[MODEL_ID]
+  if (current?.runTime === cycle.runTime && current.hoursReceived && hasForecastData(current)) {
+    return { ...current, status: 'ready', stale: false, error: null }
+  }
+  return ingest(cycle, stations)
+}
+
+async function ingestOpenMeteo(meta, stations) {
+  const fetched = await fetchOpenMeteo(meta.id, stations)
+  return {
+    model: meta.id,
+    modelLabel: meta.label,
+    runTime: fetched.runTime,
+    fetchedAt: Date.now(),
+    status: 'ready',
+    stale: false,
+    error: null,
+    hoursReceived: fetched.hoursReceived,
+    stations: fetched.stations,
+  }
+}
+
+async function refreshModel(id) {
+  if (running[id]) return
+  running[id] = true
+  const meta = MODELS[id]
   try {
-    const cycle = await latestCompleteCycle()
-    if (!cycle) throw new Error('No complete GFS 0.25° run is published')
-    if (record.runTime === cycle.runTime && record.status === 'ready' && record.hoursReceived) {
-      record = { ...record, stale: false, error: null }
-      return
-    }
     if (!stationLoader) throw new Error('Forecast station list is not configured')
-    record = { ...record, status: record.runTime ? 'ready' : 'loading', stale: Boolean(record.runTime) }
     const stations = await stationLoader()
-    const next = await ingest(cycle, stations)
-    record = next
-    writeJson(CACHE_NAME, next)
+    const next = id === MODEL_ID ? await ingestGfs(stations) : await ingestOpenMeteo(meta, stations)
+    records[id] = next
+    writeJson(meta.cache, next)
+    attempts[id] = 0
+    schedule(id, CHECK_INTERVAL_MS)
   } catch (error) {
-    console.warn(`Forecast refresh failed: ${error.message}`)
-    record = {
-      ...record,
-      status: record.runTime ? 'ready' : 'error',
-      error: error.message,
-      stale: Boolean(record.runTime),
-    }
+    console.warn(`${meta.label} refresh failed: ${cleanErrorMessage(error)}`)
+    records[id] = retainForecast(records[id], error)
+    const delay = retryDelay(attempts[id] || 0)
+    attempts[id] = (attempts[id] || 0) + 1
+    schedule(id, delay)
   } finally {
-    running = false
+    running[id] = false
   }
 }
 
 export function startForecast(loadStations) {
   stationLoader = loadStations
-  void refresh()
-  const timer = setInterval(() => void refresh(), CHECK_INTERVAL_MS)
-  if (typeof timer.unref === 'function') timer.unref()
+  for (const id of Object.keys(MODELS)) void refreshModel(id)
 }
 
 export function bustForecast() {
-  void refresh()
+  for (const id of Object.keys(MODELS)) {
+    attempts[id] = 0
+    void refreshModel(id)
+  }
 }

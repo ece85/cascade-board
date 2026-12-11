@@ -1,4 +1,5 @@
 import { METRICS, STATS as STAT_LIST } from './format'
+import { normalizeModel } from './models'
 
 const STORAGE_KEY = 'cascade-board-v1'
 
@@ -10,6 +11,7 @@ export const DEFAULT_STATE = {
   selected: ['nwac:43', 'nwac:35', 'snotel:804:WA:SNTL'],
   stat: 'snow7d',
   basemap: 'topo',
+  model: 'gfs_pgrb2_0p25',
   open: [],
 }
 
@@ -46,13 +48,14 @@ function decode(params) {
     selected: params.has('s') ? cleanSelected(params.get('s')) : DEFAULT_STATE.selected,
     stat: STATS.has(params.get('stat')) ? params.get('stat') : DEFAULT_STATE.stat,
     basemap: BASEMAPS.has(params.get('b')) ? params.get('b') : DEFAULT_STATE.basemap,
+    model: normalizeModel(params.get('model')),
     open: params.has('open') ? cleanOpen(params.get('open')) : DEFAULT_STATE.open,
   }
 }
 
 export function loadState() {
   const params = new URLSearchParams(window.location.search)
-  if (['view', 'src', 'r', 'm', 's', 'stat', 'b', 'open'].some((key) => params.has(key))) return decode(params)
+  if (['view', 'src', 'r', 'm', 's', 'stat', 'b', 'open', 'model'].some((key) => params.has(key))) return decode(params)
   try {
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null')
     if (saved && typeof saved === 'object') {
@@ -64,6 +67,7 @@ export function loadState() {
         range: RANGES.has(saved.range) ? saved.range : DEFAULT_STATE.range,
         stat: STATS.has(saved.stat) ? saved.stat : DEFAULT_STATE.stat,
         basemap: BASEMAPS.has(saved.basemap) ? saved.basemap : DEFAULT_STATE.basemap,
+        model: normalizeModel(saved.model),
         metrics: cleanMetrics(saved.metrics || DEFAULT_STATE.metrics),
         selected: cleanSelected(saved.selected || DEFAULT_STATE.selected),
         open: cleanOpen(saved.open),
@@ -84,6 +88,7 @@ export function persistState(state) {
   params.set('s', state.selected.join(','))
   params.set('stat', state.stat)
   params.set('b', state.basemap)
+  params.set('model', normalizeModel(state.model))
   params.set('open', (state.open || []).join(','))
   const next = `${window.location.pathname}?${params.toString()}`
   const current = `${window.location.pathname}${window.location.search}`

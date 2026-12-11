@@ -86,6 +86,21 @@ button:hover { border-color: #6d8498; }
 
 .segmented { display: flex; gap: 4px; }
 
+.model-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg);
+}
+.model-status {
+  color: var(--muted);
+  font-size: 12px;
+  min-width: 0;
+}
+
 .banner {
   margin: 0;
   padding: 8px 16px;
@@ -440,6 +455,12 @@ main, .view, .map-layout, .plot-column, .panel, .chart-card, .chart { min-width:
 .app.is-compact .live-line,
 .app.is-compact .overlay { display: none; }
 .app.is-compact .brand h1 { font-size: 18px; }
+.app.is-compact .model-bar {
+  padding: 6px 12px;
+  padding-left: max(12px, env(safe-area-inset-left));
+  padding-right: max(12px, env(safe-area-inset-right));
+}
+.app.is-compact .model-bar button { min-height: 44px; min-width: 64px; }
 .app.is-compact .brand p { display: none; }
 .app.is-compact .status { min-width: 0; gap: 6px; }
 .app.is-compact .top button,

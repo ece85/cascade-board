@@ -1,0 +1,44 @@
+import { createElement } from 'react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, describe, expect, it } from 'vitest'
+import ModelBar from './ModelBar'
+import { describeForecast } from './models'
+
+describe('forecast model switch', () => {
+  afterEach(() => cleanup())
+
+  it('switches models and describes a stale run without dropping the other statuses', () => {
+    const models = [
+      { id: 'gfs_pgrb2_0p25', status: 'stale', stale: true, error: 'HTTP 503 from the forecast source', runTime: 10 },
+      { id: 'ecmwf_ifs025', status: 'ready', runTime: 20 },
+      { id: 'ecmwf_aifs025_single', status: 'loading', runTime: null },
+    ]
+    let chosen = 'gfs_pgrb2_0p25'
+    const view = () =>
+      createElement(ModelBar, {
+        model: chosen,
+        models,
+        status: describeForecast({
+          model: 'gfs_pgrb2_0p25',
+          modelLabel: 'GFS 0.25°',
+          runTime: Date.parse('2026-12-10T18:00:00Z'),
+          status: 'stale',
+          stale: true,
+        }),
+        onModel: (id) => {
+          chosen = id
+        },
+      })
+    render(view())
+    expect(screen.getByTestId('model-switch')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'GFS 0.25° stale' }).getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByRole('button', { name: 'ECMWF AIFS 0.25° loading' })).toBeTruthy()
+    expect(screen.getByText(/GFS 0\.25°/).textContent).toMatch(/stale/)
+    fireEvent.click(screen.getByRole('button', { name: 'ECMWF IFS 0.25°' }))
+    expect(chosen).toBe('ecmwf_ifs025')
+    expect(describeForecast({ model: 'ecmwf_ifs025', modelLabel: 'ECMWF IFS 0.25°', status: 'loading' })).toBe(
+      'ECMWF IFS 0.25° loading…',
+    )
+    expect(describeForecast({ modelLabel: 'ECMWF AIFS 0.25°', status: 'error' })).toBe('ECMWF AIFS 0.25° unavailable')
+  })
+})

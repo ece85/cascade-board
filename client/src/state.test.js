@@ -105,6 +105,20 @@ describe('basemap and view state', () => {
     expect(loadState().basemap).toBe('streets')
   })
 
+  it('persists the forecast model and falls back when the name is unknown', () => {
+    persistState({ ...DEFAULT_STATE, model: 'ecmwf_ifs025' })
+    expect(loadState().model).toBe('ecmwf_ifs025')
+    expect(new URLSearchParams(window.location.search).get('model')).toBe('ecmwf_ifs025')
+    localStorage.clear()
+    setSearch('?model=ecmwf_aifs025')
+    expect(loadState().model).toBe('ecmwf_aifs025_single')
+    setSearch('?view=plots&model=nam')
+    expect(loadState().model).toBe('gfs_pgrb2_0p25')
+    localStorage.setItem('cascade-board-v1', JSON.stringify({ ...DEFAULT_STATE, model: 'ecmwf_aifs025_single' }))
+    setSearch('')
+    expect(loadState().model).toBe('ecmwf_aifs025_single')
+  })
+
   it('keeps switching back and forth between every basemap', () => {
     for (const basemap of ['usgs', 'streets', 'satellite', 'topo', 'satellite', 'topo']) {
       persistState({ ...DEFAULT_STATE, basemap })

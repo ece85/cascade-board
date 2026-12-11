@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
 import 'leaflet/dist/leaflet.css'
 import ControlSheet from './ControlSheet'
+import ModelBar from './ModelBar'
+import { describeForecast, modelById } from './models'
 import MapView from './MapView'
 import PlotsView from './PlotsView'
 import StationTable from './Table'
-import { fmtWhen, hoursFor, matchesQuery } from './format'
+import { hoursFor, matchesQuery } from './format'
 import { compactNow } from './layout'
 import { loadState, persistState } from './state'
 
@@ -88,20 +90,22 @@ export default function App() {
     let timer
     async function tick() {
       try {
-        const response = await fetch('/api/forecast')
+        const response = await fetch(`/api/forecast?model=${encodeURIComponent(state.model)}`)
         const data = await response.json()
-        if (!stop) setForecast(data)
-        timer = setTimeout(tick, data.status === 'ready' && data.runTime ? 5 * 60 * 1000 : 4000)
+        if (!stop && data.model === state.model) setForecast(data)
+        const waiting = data.status === 'loading' || data.status === 'empty' || (data.status === 'error' && !data.runTime)
+        timer = setTimeout(tick, waiting ? 4000 : 5 * 60 * 1000)
       } catch {
         timer = setTimeout(tick, 8000)
       }
     }
+    setForecast((current) => (current?.model === state.model ? current : null))
     tick()
     return () => {
       stop = true
       clearTimeout(timer)
     }
-  }, [])
+  }, [state.model])
 
   const hours = hoursFor(state.range)
   const selectedKey = state.selected.join('|')
@@ -131,14 +135,20 @@ export default function App() {
     if (!state.selected.length) return undefined
     const controller = new AbortController()
     let stop = false
-    fetch(`/api/forecast?ids=${encodeURIComponent(state.selected.join(','))}`, { signal: controller.signal })
+    setForecastById({})
+    fetch(`/api/forecast?model=${encodeURIComponent(state.model)}&ids=${encodeURIComponent(state.selected.join(','))}`, { signal: controller.signal })
       .then((response) => response.json())
       .then((data) => {
         if (stop) return
         const totals = new Map((data.stations || []).map((row) => [row.id, row]))
         const next = {}
         for (const series of data.series || []) {
-          next[series.id] = { points: series.points || [], totals: totals.get(series.id) || null, runTime: data.runTime }
+          next[series.id] = {
+            points: series.points || [],
+            totals: totals.get(series.id) || null,
+            runTime: data.runTime,
+            modelLabel: data.modelLabel,
+          }
         }
         setForecastById(next)
       })
@@ -149,7 +159,7 @@ export default function App() {
       stop = true
       controller.abort()
     }
-  }, [selectedKey, forecast?.runTime, state.selected])
+  }, [selectedKey, forecast?.runTime, forecast?.model, state.selected, state.model])
 
   useEffect(() => {
     let stop = false
@@ -248,13 +258,18 @@ export default function App() {
         return { ...current, byId }
       })
       if (failed.length) setRefreshError(`Could not refresh ${failed.join(', ')}`)
-      fetch(`/api/forecast?ids=${encodeURIComponent(ids.join(','))}`)
+      fetch(`/api/forecast?model=${encodeURIComponent(state.model)}&ids=${encodeURIComponent(ids.join(','))}`)
         .then((forecastResponse) => forecastResponse.json())
         .then((forecastData) => {
           const totals = new Map((forecastData.stations || []).map((row) => [row.id, row]))
           const next = {}
           for (const series of forecastData.series || []) {
-            next[series.id] = { points: series.points || [], totals: totals.get(series.id) || null, runTime: forecastData.runTime }
+            next[series.id] = {
+              points: series.points || [],
+              totals: totals.get(series.id) || null,
+              runTime: forecastData.runTime,
+              modelLabel: forecastData.modelLabel,
+            }
           }
           setForecastById((current) => ({ ...current, ...next }))
           if (forecastData.runTime) setForecast(forecastData)
@@ -298,7 +313,6 @@ export default function App() {
             {nwac.length} NWAC · {snotel.length || '…'} SNOTEL
           </span>
           <span className="live-line">{describe(summary)}</span>
-          <span>{describeForecast(forecast)}</span>
           {state.view === 'map' && (
             <button type="button" className="desktop-only" onClick={() => setTableOpen((open) => !open)}>
               {tableOpen ? 'Hide table' : 'Show table'}
@@ -309,9 +323,17 @@ export default function App() {
           </button>
         </div>
       </header>
+      <ModelBar
+        model={state.model}
+        models={forecast?.models}
+        status={describeForecast(forecast?.model === state.model ? forecast : { model: state.model, modelLabel: modelById(state.model).label, status: 'loading' })}
+        onModel={(model) => patch({ model })}
+      />
       {catalogError && <p className="banner">{catalogError}</p>}
       {summary?.lastError && <p className="banner">{summary.lastError}</p>}
-      {forecast?.status === 'error' && forecast.error && <p className="banner">{forecast.error}</p>}
+      {forecast?.error && (forecast.status === 'error' || forecast.status === 'stale') && (
+        <p className="banner">{forecast.modelLabel || 'Forecast'}: {forecast.error}</p>
+      )}
       {refreshError && (
         <p className="banner" role="alert" data-testid="refresh-error">
           {refreshError}
@@ -391,6 +413,8 @@ export default function App() {
           onBasemap={(basemap) => patch({ basemap })}
           range={state.range}
           onRange={(range) => patch({ range })}
+          model={state.model}
+          onModel={(model) => patch({ model })}
           metrics={state.metrics}
           onMetrics={toggleMetric}
           stations={stations}
@@ -405,14 +429,6 @@ export default function App() {
       )}
     </div>
   )
-}
-
-function describeForecast(forecast) {
-  if (!forecast?.runTime) {
-    if (forecast?.status === 'error') return 'GFS 0.25° unavailable'
-    return 'GFS 0.25° loading…'
-  }
-  return `GFS 0.25° init ${fmtWhen(forecast.runTime)}`
 }
 
 function describe(summary) {

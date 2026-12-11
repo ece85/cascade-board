@@ -81,8 +81,8 @@ function StationPlot({ station, row, forecastRow, avalanche, metrics, range, ope
               </p>
               {totals && (
                 <p className="note">
-                  GFS 0.25° snow {fmtNum(totals.snow24)} / {fmtNum(totals.snow48)} / {fmtNum(totals.snow7d)} / {fmtNum(totals.snow10d)} in over the next 24h / 48h / 7d / 10d
-                  {forecastRow.runTime ? ` · init ${fmtWhen(forecastRow.runTime)}` : ''}
+                  {forecastRow.modelLabel || 'Forecast'} snow {fmtNum(totals.snow24)} / {fmtNum(totals.snow48)} / {fmtNum(totals.snow7d)} / {fmtNum(totals.snow10d)} in over the next 24h / 48h / 7d / 10d
+                  {forecastRow.runTime ? ` · ${fmtWhen(forecastRow.runTime)}` : ''}
                 </p>
               )}
       {row.notes?.map((note) => (

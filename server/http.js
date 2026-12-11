@@ -28,9 +28,9 @@ export async function fetchJson(url, { retries = 3, timeout = 45000, headers = {
   throw last
 }
 
-export async function fetchBuffer(url, { timeout = 45000 } = {}) {
+export async function fetchBuffer(url, { timeout = 45000, headers = {} } = {}) {
   const response = await fetch(url, {
-    headers: { 'User-Agent': USER_AGENT, Accept: 'application/octet-stream' },
+    headers: { 'User-Agent': USER_AGENT, Accept: 'application/octet-stream', ...headers },
     signal: AbortSignal.timeout(timeout),
   })
   if (!response.ok) {

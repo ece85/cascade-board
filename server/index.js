@@ -216,7 +216,7 @@ app.get('/api/forecast', (req, res) => {
     .map((id) => id.trim())
     .filter(Boolean)
     .slice(0, 8)
-  res.json(forecastPayload(ids))
+  res.json(forecastPayload(ids, Date.now(), String(req.query.model || '')))
 })
 
 app.get('/api/series', async (req, res) => {

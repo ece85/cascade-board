@@ -1,0 +1,102 @@
+import { fetchJson } from './http.js'
+
+const HOUR_MS = 60 * 60 * 1000
+const BATCH = 40
+
+// ECMWF IFS 0.25° is 3-hourly on the native grid. ECMWF AIFS Single 0.25° is
+// 6-hourly. `ecmwf_aifs025` on Open-Meteo currently returns empty fields;
+// `ecmwf_aifs025_single` is the feed that has them. Snowfall is the model's
+// own snowfall for that step, in inches, not precipitation times 10.
+export const OPEN_METEO_SNOW_NOTE =
+  'Snow is the model snowfall field from Open-Meteo, in inches, for each native step (3 hours for IFS, 6 hours for AIFS). It is not the 10:1 precipitation rule used for GFS. A missing value stays missing.'
+
+function finite(value) {
+  if (value == null || value === '') return null
+  const number = Number(value)
+  return Number.isFinite(number) ? number : null
+}
+
+function parseStamp(stamp) {
+  if (!stamp) return NaN
+  return Date.parse(String(stamp).endsWith('Z') ? stamp : `${stamp}Z`)
+}
+
+export function stepsFromOpenMeteoHourly(hourly) {
+  const times = hourly?.time || []
+  const steps = []
+  for (let index = 0; index < times.length; index += 1) {
+    const t = parseStamp(times[index])
+    if (!Number.isFinite(t)) continue
+    let stepMs = HOUR_MS
+    if (index === 0) {
+      const next = parseStamp(times[1])
+      if (next > t) stepMs = next - t
+    } else {
+      const previous = parseStamp(times[index - 1])
+      if (t > previous) stepMs = t - previous
+    }
+    steps.push({
+      t,
+      stepMs,
+      snowIn: finite(hourly.snowfall?.[index]),
+      precipIn: finite(hourly.precipitation?.[index]),
+      tempF: finite(hourly.temperature_2m?.[index]),
+      freezingFt: null,
+      windMph: finite(hourly.wind_speed_10m?.[index]),
+      gustMph: finite(hourly.wind_gusts_10m?.[index]),
+      windDir: finite(hourly.wind_direction_10m?.[index]),
+    })
+  }
+  return steps
+}
+
+export function openMeteoUrl(modelId, stations) {
+  const params = new URLSearchParams({
+    latitude: stations.map((station) => station.lat).join(','),
+    longitude: stations.map((station) => station.lon).join(','),
+    hourly: 'temperature_2m,precipitation,snowfall,wind_speed_10m,wind_direction_10m,wind_gusts_10m',
+    models: modelId,
+    forecast_days: '10',
+    timezone: 'GMT',
+    temperature_unit: 'fahrenheit',
+    wind_speed_unit: 'mph',
+    precipitation_unit: 'inch',
+    snowfall_unit: 'inch',
+    temporal_resolution: 'native',
+  })
+  return `https://api.open-meteo.com/v1/forecast?${params}`
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+export async function fetchOpenMeteo(modelId, stations, fetchJsonFn = fetchJson) {
+  const list = (stations || []).filter((station) => Number.isFinite(station.lat) && Number.isFinite(station.lon))
+  if (!list.length) throw new Error('No stations to forecast')
+  const byId = {}
+  let runTime = null
+  let hoursReceived = 0
+  let valued = 0
+  for (let offset = 0; offset < list.length; offset += BATCH) {
+    if (offset) await sleep(150)
+    const batch = list.slice(offset, offset + BATCH)
+    const body = await fetchJsonFn(openMeteoUrl(modelId, batch))
+    if (body?.error) throw new Error(body.reason || 'Open-Meteo request failed')
+    const rows = Array.isArray(body) ? body : [body]
+    if (rows.length !== batch.length) {
+      throw new Error(`Open-Meteo returned ${rows.length} locations for ${batch.length} stations`)
+    }
+    for (let index = 0; index < batch.length; index += 1) {
+      const steps = stepsFromOpenMeteoHourly(rows[index]?.hourly)
+      byId[batch[index].id] = steps
+      if (!hoursReceived) hoursReceived = steps.length
+      if (!runTime && steps[0]) runTime = steps[0].t
+      if (steps.some((step) => step.tempF != null || step.snowIn != null)) valued += 1
+    }
+  }
+  if (!runTime || valued < Math.ceil(list.length / 2)) {
+    throw new Error(`Open-Meteo ${modelId} returned values for ${valued} of ${list.length} stations`)
+  }
+  return { runTime, hoursReceived, stations: byId }
+}
