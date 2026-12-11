@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import AvalancheSection, { PlotSummary } from './Avalanche'
 import { TimeChart } from './Charts'
-import { METRICS, RANGES, fmtNum, fmtWhen, matchesQuery, withForecast } from './format'
+import { METRICS, RANGES, chartDomain, clipPlot, fmtNum, fmtWhen, matchesQuery, withForecast } from './format'
 import { applyForecastAccum } from './snow'
 
 export const PRECIP_SNOW_LINE = {
@@ -42,7 +42,11 @@ function StationPlot({ station, row, forecastRow, avalanche, metrics, range, ope
   const place = station || row
   const ready = row && row.hours === range.hours
   const now = Date.now()
-  const points = ready && !row.error ? applyForecastAccum(withForecast(row.points, forecastRow?.points, now), forecastRow?.points, now) : []
+  const domain = chartDomain(now, range.hours)
+  const points =
+    ready && !row.error
+      ? clipPlot(applyForecastAccum(withForecast(row.points, forecastRow?.points, now), forecastRow?.points, now), domain.t0, domain.t1)
+      : []
   const totals = forecastRow?.totals
   return (
     <article className="panel" data-testid="plot-panel" data-station={id} data-open={open ? 'true' : 'false'}>
@@ -97,6 +101,7 @@ function StationPlot({ station, row, forecastRow, avalanche, metrics, range, ope
               points={points}
               range={range.id}
               now={now}
+              domain={domain}
               kind={NEW_SNOW_CHART.kind}
               yLabel={NEW_SNOW_CHART.yLabel}
               min={NEW_SNOW_CHART.min}
@@ -108,7 +113,7 @@ function StationPlot({ station, row, forecastRow, avalanche, metrics, range, ope
         )}
         {metrics.includes('depth') && (
           <ChartBlock title="Snow depth">
-            <TimeChart points={points} range={range.id} now={now} yLabel="inches" series={[{ key: 'depthIn', color: '#8fd4ef', label: 'Depth' }]} />
+            <TimeChart points={points} range={range.id} now={now} domain={domain} yLabel="inches" series={[{ key: 'depthIn', color: '#8fd4ef', label: 'Depth' }]} />
           </ChartBlock>
         )}
         {metrics.includes('precip') && (
@@ -117,6 +122,7 @@ function StationPlot({ station, row, forecastRow, avalanche, metrics, range, ope
               points={points}
               range={range.id}
               now={now}
+              domain={domain}
               yLabel="inches"
               min={0}
               series={[{ key: 'precipCumIn', color: '#8eb0f2', label: 'Precip' }]}
@@ -125,7 +131,7 @@ function StationPlot({ station, row, forecastRow, avalanche, metrics, range, ope
         )}
         {metrics.includes('temp') && (
           <ChartBlock title="Temperature">
-            <TimeChart points={points} range={range.id} now={now} yLabel="°F" series={[{ key: 'tempF', color: '#f0a090', label: 'Temp' }]} />
+            <TimeChart points={points} range={range.id} now={now} domain={domain} yLabel="°F" series={[{ key: 'tempF', color: '#f0a090', label: 'Temp' }]} />
           </ChartBlock>
         )}
         {metrics.includes('wind') && (
@@ -134,6 +140,7 @@ function StationPlot({ station, row, forecastRow, avalanche, metrics, range, ope
               points={points}
               range={range.id}
               now={now}
+              domain={domain}
               yLabel="mph"
               min={0}
               series={[
@@ -149,6 +156,7 @@ function StationPlot({ station, row, forecastRow, avalanche, metrics, range, ope
               points={points}
               range={range.id}
               now={now}
+              domain={domain}
               kind="dot"
               yLabel="degrees"
               min={0}
@@ -165,6 +173,7 @@ function StationPlot({ station, row, forecastRow, avalanche, metrics, range, ope
               points={points}
               range={range.id}
               now={now}
+              domain={domain}
               yLabel="feet"
               series={[{ key: 'freezingFt', color: '#9fd8c8', label: 'Freezing level' }]}
             />
@@ -173,7 +182,7 @@ function StationPlot({ station, row, forecastRow, avalanche, metrics, range, ope
         {metrics.includes('swe') && (
           <ChartBlock title="Snow water equivalent">
             {row.source === 'snotel' ? (
-              <TimeChart points={points} range={range.id} now={now} yLabel="inches" series={[{ key: 'sweIn', color: '#8ed7b0', label: 'SWE' }]} />
+              <TimeChart points={points} range={range.id} now={now} domain={domain} yLabel="inches" series={[{ key: 'sweIn', color: '#8ed7b0', label: 'SWE' }]} />
             ) : (
               <p className="chart-empty">SWE is reported by SNOTEL. This NWAC station does not have it.</p>
             )}

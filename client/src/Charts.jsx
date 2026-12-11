@@ -65,7 +65,7 @@ export function nearestChartPoint(points, xOf, localX, maxDistance = 40) {
   return best
 }
 
-export function TimeChart({ points, kind = 'line', series, lines = [], yLabel, min, max, ticks, tickFormat, range, now, overlay }) {
+export function TimeChart({ points, kind = 'line', series, lines = [], yLabel, min, max, ticks, tickFormat, range, now, overlay, domain }) {
   const ref = useRef(null)
   const svgRef = useRef(null)
   const [tip, setTip] = useState(null)
@@ -139,8 +139,9 @@ export function TimeChart({ points, kind = 'line', series, lines = [], yLabel, m
   if (overlay?.max != null) overlayHigh = Math.max(overlayHigh, overlay.max)
   if (!(overlayHigh > overlayLow)) overlayHigh = overlayLow + 1
 
-  const t0 = points[0].t
-  const t1 = points[points.length - 1].t === points[0].t ? points[0].t + 3600000 : points[points.length - 1].t
+  const t0 = domain?.t0 ?? points[0].t
+  const t1raw = domain?.t1 ?? points[points.length - 1].t
+  const t1 = t1raw === t0 ? t0 + 3600000 : t1raw
   const x = (t) => pad.l + ((t - t0) / (t1 - t0)) * plotW
   const y = (value) => pad.t + ((high - value) / (high - low)) * plotH
   const yRight = (value) => pad.t + ((overlayHigh - value) / (overlayHigh - overlayLow)) * plotH
@@ -148,8 +149,13 @@ export function TimeChart({ points, kind = 'line', series, lines = [], yLabel, m
   const overlayTicks = overlayOn ? niceTicks(overlayLow, overlayHigh, 4) : []
   const xCount = width < 520 ? 3 : 5
   const xTicks = Array.from({ length: xCount }, (_, index) => t0 + ((t1 - t0) * index) / (xCount - 1))
-  const step = points.length > 1 ? (t1 - t0) / (points.length - 1) : 3600000
-  const barW = Math.max(1.4, Math.min(12, ((plotW * step) / (t1 - t0)) * 0.7))
+  const gaps = []
+  for (let index = 1; index < points.length; index += 1) {
+    const delta = points[index].t - points[index - 1].t
+    if (delta > 0 && delta <= 3 * 3600000) gaps.push(delta)
+  }
+  const step = gaps.length ? gaps[Math.floor(gaps.length / 2)] : 3600000
+  const barW = Math.max(1.4, Math.min(12, ((plotW * step) / (t1 - t0)) * 0.72))
   const estimated = series.some((item) => item.estKey && points.some((point) => point[item.estKey] && point[item.key] != null))
 
   const linePath = (key, forecast) => {
@@ -192,7 +198,7 @@ export function TimeChart({ points, kind = 'line', series, lines = [], yLabel, m
   }
   const hasForecast = points.some((point) => point.forecast)
   const spanHours = (t1 - t0) / 3600000
-  const tickRange = spanHours > 72 ? '7d' : spanHours > 30 ? '3d' : range || '24h'
+  const tickRange = range || (spanHours > 72 ? '7d' : spanHours > 30 ? '3d' : '24h')
 
   function showTip(event) {
     const svg = svgRef.current
@@ -230,6 +236,8 @@ export function TimeChart({ points, kind = 'line', series, lines = [], yLabel, m
         height={height}
         role="img"
         aria-label={yLabel}
+        data-t0={t0}
+        data-t1={t1}
         onPointerDown={showTip}
         onPointerMove={showTip}
         onPointerLeave={() => setTip(null)}

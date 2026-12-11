@@ -18,7 +18,7 @@ For frontend hot reload, run `npm run dev` and open http://127.0.0.1:5173. The A
 ## What you can do
 
 - **Map.** Pan and zoom a slippy map. The default basemap is OpenTopoMap. USGS topo, OpenStreetMap streets, and Esri satellite imagery are in the basemap menu. Pins sit on the station coordinates and are colored by 7-day new snow, 24-hour new snow, or current snow depth. Click a pin to add or remove it from the plots. Filter by All, NWAC, or SNOTEL. The table under the map sorts by any column.
-- **Plots.** One panel per selected station (up to eight). Metrics: new snow per hour, snow depth, precipitation running total, temperature, wind speed and gust, wind direction, and SWE. Ranges: 24 hours, 3 days, 7 days, 14 days. Units are inches, °F, and mph.
+- **Plots.** One panel per selected station (up to eight). Metrics: new snow per hour, snow depth, precipitation running total, temperature, wind speed and gust, wind direction, and SWE. Ranges: 24 hours, 3 days, 7 days, 14 days. Each range sets the x-axis to that long before now and that long after now, and the forecast is cut off at the right edge. Units are inches, °F, and mph.
 - **Memory.** The view, source filter, range, metrics, station selection, map stat, and basemap are stored in the URL and in `localStorage`.
 
 ## Data

@@ -2,6 +2,7 @@ import { createElement } from 'react'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 import { TimeChart, chartTipText, nearestChartPoint } from './Charts'
+import { chartDomain } from './format'
 import { NEW_SNOW_CHART } from './PlotsView'
 
 describe('chart touch readout', () => {
@@ -105,5 +106,54 @@ describe('new snow chart', () => {
     expect(screen.getAllByText('Forecast accumulated').length).toBeGreaterThan(0)
     fireEvent.click(toggle)
     expect(document.querySelector('path[data-series="precipSnowCumIn"]')).toBeTruthy()
+  })
+
+  it('uses the selected range for the x-axis instead of the longest series', () => {
+    class Observer {
+      observe() {}
+      disconnect() {}
+    }
+    globalThis.ResizeObserver = Observer
+    const now = Date.parse('2026-12-11T18:00:00Z')
+    const hour = 60 * 60 * 1000
+    const domain = chartDomain(now, 24)
+    const points = [
+      { t: domain.t0, tempF: 20 },
+      { t: now, tempF: 21, forecastAccumIn: 0 },
+      { t: domain.t1, tempF: 22, forecast: true, forecastAccumIn: 1 },
+    ]
+    render(
+      createElement(TimeChart, {
+        points,
+        now,
+        domain,
+        range: '24h',
+        yLabel: '°F',
+        series: [{ key: 'tempF', color: '#f0a090', label: 'Temp' }],
+      }),
+    )
+    const svg = document.querySelector('svg')
+    expect(Number(svg.getAttribute('data-t0'))).toBe(domain.t0)
+    expect(Number(svg.getAttribute('data-t1'))).toBe(domain.t1)
+    expect(Number(svg.getAttribute('data-t1')) - Number(svg.getAttribute('data-t0'))).toBe(48 * hour)
+    const week = chartDomain(now, 168)
+    cleanup()
+    render(
+      createElement(TimeChart, {
+        points: [
+          { t: week.t0, tempF: 20 },
+          { t: now, tempF: 21 },
+          { t: week.t1, tempF: 22, forecast: true },
+        ],
+        now,
+        domain: week,
+        range: '7d',
+        yLabel: '°F',
+        series: [{ key: 'tempF', color: '#f0a090', label: 'Temp' }],
+      }),
+    )
+    const wider = document.querySelector('svg')
+    expect(Number(wider.getAttribute('data-t1')) - Number(wider.getAttribute('data-t0'))).toBe(336 * hour)
+    expect(Number(wider.getAttribute('data-t1')) - Number(wider.getAttribute('data-t0'))).toBeGreaterThan(48 * hour)
   })
 })

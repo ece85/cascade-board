@@ -131,6 +131,41 @@ export function hoursFor(range) {
   return RANGES.find((item) => item.id === range)?.hours || 168
 }
 
+// The selected range is the past side and the future side. A 24-hour plot
+// runs from 24 hours ago to 24 hours ahead, not from 24 hours ago to the end
+// of a 10-day forecast.
+export function chartDomain(now, hours) {
+  const span = hours * 60 * 60 * 1000
+  return { t0: now - span, t1: now + span }
+}
+
+function carryForward(values) {
+  let total = 0
+  return values.map((value) => {
+    if (value == null || value === '' || !Number.isFinite(Number(value))) return total
+    total += Number(value)
+    return total
+  })
+}
+
+// Keep samples inside [t0, t1] and restart the observed running totals at the
+// left edge, so a longer cached series still reads 0 at the start of this range.
+export function clipPlot(points, t0, t1) {
+  const slice = (points || [])
+    .filter((point) => point?.t >= t0 && point.t <= t1)
+    .sort((a, b) => a.t - b.t)
+  const hasSnow = slice.some((point) => !point.forecast && Object.prototype.hasOwnProperty.call(point, 'precipSnowIn'))
+  const hasPrecip = slice.some((point) => Object.prototype.hasOwnProperty.call(point, 'precipHourIn'))
+  const snow = hasSnow ? carryForward(slice.map((point) => (point.forecast ? null : point.precipSnowIn))) : null
+  const precip = hasPrecip ? carryForward(slice.map((point) => point.precipHourIn)) : null
+  return slice.map((point, index) => {
+    const next = { ...point }
+    if (!point.forecast && snow) next.precipSnowCumIn = snow[index]
+    if (precip && (!point.forecast || point.precipHourIn != null)) next.precipCumIn = precip[index]
+    return next
+  })
+}
+
 export function fmtNum(value, digits = 1) {
   if (value == null || Number.isNaN(Number(value))) return '—'
   const text = Number(value).toFixed(digits)
@@ -157,7 +192,9 @@ export function fmtWhen(ms) {
 
 export function fmtTick(ms, range) {
   const base = { timeZone: 'America/Los_Angeles' }
-  if (range === '24h') return new Intl.DateTimeFormat('en-US', { ...base, hour: 'numeric' }).format(new Date(ms))
+  if (range === '24h') {
+    return new Intl.DateTimeFormat('en-US', { ...base, weekday: 'short', hour: 'numeric' }).format(new Date(ms))
+  }
   if (range === '3d') {
     return new Intl.DateTimeFormat('en-US', { ...base, month: 'short', day: 'numeric', hour: 'numeric' }).format(new Date(ms))
   }

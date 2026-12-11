@@ -7,6 +7,8 @@ import {
   STATS,
   basemapById,
   colorFor,
+  chartDomain,
+  clipPlot,
   hoursFor,
   matchesQuery,
   readingFor,
@@ -138,6 +140,53 @@ describe('map stat and plot metrics', () => {
 
   it('offers one plot metric per reading the networks report', () => {
     expect(METRICS.map((item) => item.id)).toEqual(['newsnow', 'depth', 'precip', 'temp', 'wind', 'dir', 'swe'])
+  })
+
+  it('each plot range is a distinct past-plus-future window and drops the forecast tail', () => {
+    const now = Date.parse('2026-12-11T18:00:00Z')
+    const hour = 60 * 60 * 1000
+    const spans = RANGES.map((item) => {
+      const domain = chartDomain(now, item.hours)
+      return [item.id, (domain.t1 - domain.t0) / hour]
+    })
+    expect(spans).toEqual([
+      ['24h', 48],
+      ['3d', 144],
+      ['7d', 336],
+      ['14d', 672],
+    ])
+    const observed = []
+    for (let index = 400; index >= 0; index -= 1) {
+      observed.push({
+        t: now - index * hour,
+        precipHourIn: 0.1,
+        precipSnowIn: index % 2 === 0 ? 0.2 : 0,
+        precipCumIn: 40,
+        precipSnowCumIn: 80,
+        forecastAccumIn: index === 0 ? 0 : null,
+      })
+    }
+    const forecast = []
+    for (let index = 1; index <= 384; index += 1) {
+      forecast.push({ t: now + index * hour, forecast: true, newSnowIn: 0.1, precipHourIn: 0.05, forecastAccumIn: index * 0.1 })
+    }
+    const combined = [...observed, ...forecast]
+    const widths = []
+    for (const item of RANGES) {
+      const domain = chartDomain(now, item.hours)
+      const points = clipPlot(combined, domain.t0, domain.t1)
+      expect(points[0].t).toBe(domain.t0)
+      expect(points.at(-1).t).toBe(domain.t1)
+      expect(points[0].precipSnowCumIn).toBe(points[0].precipSnowIn)
+      expect(points[0].precipSnowCumIn).toBeLessThan(1)
+      expect(points.find((point) => point.t === now).forecastAccumIn).toBe(0)
+      expect(points.some((point) => point.t > domain.t1)).toBe(false)
+      expect(points.some((point) => point.t < domain.t0)).toBe(false)
+      widths.push(points.at(-1).t - points[0].t)
+    }
+    expect(widths[0]).toBeLessThan(widths[1])
+    expect(widths[1]).toBeLessThan(widths[2])
+    expect(widths[2]).toBeLessThan(widths[3])
   })
 
   it('maps the plot ranges onto hour windows', () => {
