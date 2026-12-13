@@ -1,5 +1,6 @@
 import { accumulateSnow, FORECAST_WINDOWS, HOUR_MS } from '../client/src/snow.js'
 import { readJson, writeJson } from './cache.js'
+import { ECMWF_SOURCE_LABEL, fetchEcmwfOpen, fetchWithEcmwfFallback } from './ecmwf-open.js'
 import { cleanErrorMessage, hasForecastData, retainForecast, retryDelay } from './forecast-keep.js'
 import { fetchGfsMirrorHour, gfsMirrorHasHour, isGfsServerError } from './gfs-mirror.js'
 import { decodeGrib, gridIndex } from './grib2.js'
@@ -26,6 +27,9 @@ export const SOURCE =
 export const SNOW_RATIO = 10
 export const HORIZON_HOURS = 384
 export const CHECK_INTERVAL_MS = HOUR_MS
+// IFS and AIFS each publish about four cycles a day. Polling faster than
+// that is what tripped the Open-Meteo per-IP limit.
+export const ECMWF_CHECK_INTERVAL_MS = 6 * HOUR_MS
 export const GFS_SNOW_NOTE =
   'Snow is 10:1 from precipitation while GFS categorical snow is on, or while 2 m temperature is at or below freezing if that flag is missing.'
 
@@ -44,7 +48,8 @@ export const MODELS = {
     id: 'ecmwf_ifs025',
     label: 'ECMWF IFS 0.25°',
     short: 'Euro',
-    source: 'Open-Meteo ecmwf_ifs025 at api.open-meteo.com, then previous-runs-api.open-meteo.com, native 3-hour steps',
+    source:
+      'Open-Meteo ecmwf_ifs025 at api.open-meteo.com, then previous-runs-api.open-meteo.com on 5xx or timeout, then ECMWF Open Data ifs/0p25/oper',
     snowRatio: null,
     snowNote: OPEN_METEO_SNOW_NOTE,
     horizonHours: 240,
@@ -54,7 +59,8 @@ export const MODELS = {
     id: 'ecmwf_aifs025_single',
     label: 'ECMWF AIFS 0.25°',
     short: 'AI',
-    source: 'Open-Meteo ecmwf_aifs025_single at api.open-meteo.com, then previous-runs-api.open-meteo.com, native 6-hour steps',
+    source:
+      'Open-Meteo ecmwf_aifs025_single at api.open-meteo.com, then previous-runs-api.open-meteo.com on 5xx or timeout, then ECMWF Open Data aifs-single/0p25/oper',
     snowRatio: null,
     snowNote: OPEN_METEO_SNOW_NOTE,
     horizonHours: 240,
@@ -79,11 +85,16 @@ let nextSlot = 0
 const running = {}
 const attempts = {}
 const timers = {}
+const preferEcmwf = {}
 
 function emptyRecord() {
   return { status: 'empty', stations: {} }
 }
 
+// The JSON file lives on the local disk. Render's filesystem is wiped on
+// spin-down and on deploy, and there is no durable store on this service
+// without a new account. An empty cache starts a fetch immediately; a 429
+// from Open-Meteo goes straight to ECMWF Open Data, which is the warm start.
 function loadCached(name) {
   const cached = readJson(name)
   if (!hasForecastData(cached)) return emptyRecord()
@@ -256,6 +267,7 @@ export function describeForecast(source, ids = [], now = Date.now(), meta = null
     modelLabel: meta?.label || source?.modelLabel || MODEL_LABEL,
     shortLabel: meta?.short || 'GFS',
     source: source?.source || meta?.source || SOURCE,
+    sourceLabel: source?.sourceLabel || null,
     runTime: source?.runTime ?? null,
     fetchedAt: source?.fetchedAt ?? null,
     asOf: now,
@@ -291,6 +303,7 @@ export function selectModelPayload(store, requested, ids = [], now = Date.now())
       stale: Boolean(record.stale),
       error: record.error || null,
       runTime: record.runTime ?? null,
+      sourceLabel: record.sourceLabel || null,
     }
   })
   return body
@@ -457,11 +470,41 @@ async function ingestGfs(stations) {
   }
 }
 
-async function ingestOpenMeteo(meta, stations) {
-  const fetched = await fetchOpenMeteo(meta.id, stations)
+function openMeteoSource(sourceLabel) {
+  if (sourceLabel === 'Open-Meteo previous runs') return 'Open-Meteo previous-runs-api.open-meteo.com'
+  return 'Open-Meteo api.open-meteo.com'
+}
+
+async function ingestEcmwfModel(meta, stations, { force = false } = {}) {
+  const previous = records[meta.id]
+  const fetched = await fetchWithEcmwfFallback({
+    force,
+    fetchOpenMeteo: async () => {
+      const result = await fetchOpenMeteo(meta.id, stations)
+      const sourceLabel = String(result.host || '').includes('previous-runs') ? 'Open-Meteo previous runs' : 'Open-Meteo'
+      return {
+        ...result,
+        sourceLabel,
+        snowNote: OPEN_METEO_SNOW_NOTE,
+        source: openMeteoSource(sourceLabel),
+      }
+    },
+    fetchEcmwf: () =>
+      fetchEcmwfOpen(meta.id, stations, {
+        previousRunTime: previous?.sourceLabel === ECMWF_SOURCE_LABEL ? previous.runTime : null,
+      }),
+  })
+  if (fetched.unchanged && hasForecastData(previous)) {
+    return { ...previous, status: 'ready', stale: false, error: null }
+  }
+  const sourceLabel = fetched.sourceLabel || 'Open-Meteo'
   return {
     model: meta.id,
     modelLabel: meta.label,
+    source: fetched.source || openMeteoSource(sourceLabel),
+    sourceLabel,
+    snowRatio: null,
+    snowNote: fetched.snowNote || OPEN_METEO_SNOW_NOTE,
     runTime: fetched.runTime,
     fetchedAt: Date.now(),
     status: 'ready',
@@ -495,13 +538,15 @@ async function refreshModel(id) {
   if (running[id]) return
   running[id] = true
   const meta = MODELS[id]
+  const force = Boolean(preferEcmwf[id])
+  preferEcmwf[id] = false
   try {
     const stations = await stationsForForecast()
-    const next = id === MODEL_ID ? await ingestGfs(stations) : await ingestOpenMeteo(meta, stations)
+    const next = id === MODEL_ID ? await ingestGfs(stations) : await ingestEcmwfModel(meta, stations, { force })
     records[id] = next
     writeJson(meta.cache, next)
     attempts[id] = 0
-    schedule(id, CHECK_INTERVAL_MS)
+    schedule(id, id === MODEL_ID ? CHECK_INTERVAL_MS : ECMWF_CHECK_INTERVAL_MS)
   } catch (error) {
     console.warn(`${meta.label} refresh failed: ${cleanErrorMessage(error)}`)
     records[id] = retainForecast(records[id], error)
@@ -510,6 +555,19 @@ async function refreshModel(id) {
     schedule(id, delay)
   } finally {
     running[id] = false
+    if (preferEcmwf[id]) void refreshModel(id)
+  }
+}
+
+// `via=ecmwf` on the forecast route. Skips Open-Meteo for the named ECMWF
+// model, or for both Euro and AI when no ECMWF model is named.
+export function requestEcmwf(requested = '') {
+  const resolved = requested ? resolveModel(requested) : ''
+  const ids = resolved && resolved !== MODEL_ID ? [resolved] : ['ecmwf_ifs025', 'ecmwf_aifs025_single']
+  for (const id of ids) {
+    preferEcmwf[id] = true
+    attempts[id] = 0
+    void refreshModel(id)
   }
 }
 

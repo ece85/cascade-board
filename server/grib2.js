@@ -1,6 +1,9 @@
-// Minimal GRIB2 reader for NCEP GFS 0.25° filtered messages.
-// Supports grid template 3.0 (lat/lon, including the earth-shape prefix) and
-// data representation template 5.0 (simple packing). Complex packing is rejected.
+// GRIB2 reader for NCEP GFS 0.25° and ECMWF Open Data 0.25°.
+// Grid template 3.0 (lat/lon, including the earth-shape prefix).
+// Data templates 5.0 (simple), 5.2/5.3 (complex and spatial differencing),
+// and 5.42 (CCSDS, used by ECMWF Open Data).
+
+import { decodeAec } from './aec.js'
 
 const EARTH_SHAPE_BYTES = 16
 
@@ -247,6 +250,29 @@ function presentBitmap(section6, points) {
   return mask
 }
 
+export function unpackCcsds(section5, section7, points) {
+  if (!section5 || section5[4] !== 5) throw new Error('Missing GRIB section 5')
+  if (!section7 || section7[4] !== 7) throw new Error('Missing GRIB section 7')
+  const template = section5.readUInt16BE(9)
+  if (template !== 42) throw new Error(`Unsupported packing template ${template}`)
+  if (section5.length < 25) throw new Error('CCSDS section 5 is too short')
+  const reference = section5.readFloatBE(11)
+  const binaryScale = signMagnitude(section5.readUInt16BE(15))
+  const decimalScale = signMagnitude(section5.readUInt16BE(17))
+  const bits = section5[19]
+  const flags = section5[21]
+  const blockSize = section5[22]
+  const rsi = section5.readUInt16BE(23)
+  const packed = decodeAec(section7.subarray(5), { bits, flags, blockSize, rsi, points })
+  const divisor = 10 ** decimalScale
+  const binary = 2 ** binaryScale
+  const values = new Float64Array(points)
+  for (let index = 0; index < points; index += 1) {
+    values[index] = (reference + packed[index] * binary) / divisor
+  }
+  return values
+}
+
 export function unpackSimple(section5, section7, points) {
   if (!section5 || section5[4] !== 5) throw new Error('Missing GRIB section 5')
   if (!section7 || section7[4] !== 7) throw new Error('Missing GRIB section 7')
@@ -314,10 +340,10 @@ export function decodeMessage(message) {
   const grid = parseGrid(sections[3])
   const product = parseProduct(sections[4])
   const template = sections[5]?.readUInt16BE(9)
-  const values =
-    template === 2 || template === 3
-      ? unpackComplex(sections[5], sections[6], sections[7], grid.points)
-      : unpackSimple(sections[5], sections[7], grid.points)
+  let values
+  if (template === 42) values = unpackCcsds(sections[5], sections[7], grid.points)
+  else if (template === 2 || template === 3) values = unpackComplex(sections[5], sections[6], sections[7], grid.points)
+  else values = unpackSimple(sections[5], sections[7], grid.points)
   return { grid, product, values }
 }
 

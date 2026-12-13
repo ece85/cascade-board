@@ -6,7 +6,7 @@ import { listSeries, readJson, seriesFile } from './cache.js'
 import { projectWindow, summarize } from './derive.js'
 import { bustAvalanche, avalanchePayload, startAvalanche } from './avalanche.js'
 import { cleanErrorMessage } from './forecast-keep.js'
-import { bustForecast, forecastPayload, startForecast } from './forecast.js'
+import { bustForecast, forecastPayload, requestEcmwf, startForecast } from './forecast.js'
 import { getNwacStations } from './nwac.js'
 import { refreshPlotted } from './refresh.js'
 import { loadSeries } from './series.js'
@@ -256,6 +256,7 @@ app.get('/api/forecast', (req, res) => {
     .map((id) => id.trim())
     .filter(Boolean)
     .slice(0, 8)
+  if (String(req.query.via || '') === 'ecmwf') requestEcmwf(String(req.query.model || ''))
   res.json(forecastPayload(ids, Date.now(), String(req.query.model || '')))
 })
 

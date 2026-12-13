@@ -50,7 +50,7 @@ test('AIFS native steps are 6 hours and the Open-Meteo URL asks for that model',
 test('a model fetch maps rows back to station ids and ignores an empty sibling model', async () => {
   const stations = [
     { id: 'nwac:43', lat: 45.33, lon: -121.67 },
-    { id: 'nwac:42', lat: 45.34, lon: -121.66 },
+    { id: 'nwac:42', lat: 47.34, lon: -121.66 },
   ]
   const body = stations.map(() => ({
     hourly: {
@@ -98,30 +98,66 @@ test('centimetres from a host that ignores the unit parameter become inches', ()
   assert.equal(steps[0].tempF, 32)
 })
 
-test('a 429 from the primary Open-Meteo host uses the previous-runs host', async () => {
+const openMeteoBody = {
+  hourly_units: { snowfall: 'cm', precipitation: 'inch', temperature_2m: '°F' },
+  hourly: {
+    time: ['2026-12-11T00:00', '2026-12-11T03:00'],
+    snowfall: [2.54, 0],
+    precipitation: [0.1, 0],
+    temperature_2m: [30, 28],
+    wind_speed_10m: [5, 6],
+    wind_direction_10m: [10, 20],
+    wind_gusts_10m: [9, 11],
+  },
+}
+
+test('a 429 from the primary Open-Meteo host does not call the previous-runs host', async () => {
   const stations = [{ id: 'nwac:43', lat: 45.33, lon: -121.67 }]
   const urls = []
-  const fetched = await fetchOpenMeteo('ecmwf_ifs025', stations, async (url) => {
-    urls.push(url)
-    if (url.startsWith('https://api.open-meteo.com')) {
+  await assert.rejects(
+    fetchOpenMeteo('ecmwf_ifs025', stations, async (url) => {
+      urls.push(url)
       const error = new Error('HTTP 429 too many requests')
       error.status = 429
       throw error
-    }
-    return {
-      hourly_units: { snowfall: 'cm', precipitation: 'inch', temperature_2m: '°F' },
-      hourly: {
-        time: ['2026-12-11T00:00', '2026-12-11T03:00'],
-        snowfall: [2.54, 0],
-        precipitation: [0.1, 0],
-        temperature_2m: [30, 28],
-        wind_speed_10m: [5, 6],
-        wind_direction_10m: [10, 20],
-        wind_gusts_10m: [9, 11],
-      },
-    }
-  })
+    }),
+    (error) => error.status === 429,
+  )
+  assert.equal(urls.length, 1)
   assert.match(urls[0], /^https:\/\/api\.open-meteo\.com/)
-  assert.match(urls[1], /^https:\/\/previous-runs-api\.open-meteo\.com/)
+})
+
+test('a 503 and a timeout from the primary Open-Meteo host use the previous-runs host', async () => {
+  const stations = [{ id: 'nwac:43', lat: 45.33, lon: -121.67 }]
+  for (const failure of [Object.assign(new Error('HTTP 503'), { status: 503 }), new Error('The operation timed out')]) {
+    const urls = []
+    const fetched = await fetchOpenMeteo('ecmwf_ifs025', stations, async (url) => {
+      urls.push(url)
+      if (url.startsWith('https://api.open-meteo.com')) throw failure
+      return openMeteoBody
+    })
+    assert.match(urls[0], /^https:\/\/api\.open-meteo\.com/)
+    assert.match(urls[1], /^https:\/\/previous-runs-api\.open-meteo\.com/)
+    assert.equal(fetched.host, 'https://previous-runs-api.open-meteo.com')
+    assert.equal(fetched.stations['nwac:43'][0].snowIn, 1)
+  }
+})
+
+test('stations in the same 0.25 degree cell share one Open-Meteo coordinate', async () => {
+  const stations = [
+    { id: 'nwac:43', lat: 45.33, lon: -121.67 },
+    { id: 'nwac:44', lat: 45.2, lon: -121.7 },
+    { id: 'snotel:1', lat: 47.4, lon: -121.4 },
+  ]
+  const urls = []
+  const fetched = await fetchOpenMeteo('ecmwf_ifs025', stations, async (url) => {
+    urls.push(url)
+    const count = new URL(url).searchParams.get('latitude').split(',').length
+    const row = openMeteoBody
+    return count === 1 ? row : [row, row]
+  })
+  assert.equal(new URL(urls[0]).searchParams.get('latitude').split(',').length, 2)
   assert.equal(fetched.stations['nwac:43'][0].snowIn, 1)
+  assert.equal(fetched.stations['nwac:44'], fetched.stations['nwac:43'])
+  assert.equal(fetched.stations['snotel:1'][0].tempF, 30)
 })

@@ -1,0 +1,171 @@
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import test from 'node:test'
+import { decodeGrib, gridIndex } from './grib2.js'
+import { ECMWF_CHECK_INTERVAL_MS, HOUR_MS } from './forecast.js'
+import {
+  accumToStep,
+  ecmwfFieldRange,
+  ecmwfLeadHours,
+  ecmwfObject,
+  ecmwfSnowNote,
+  fetchWithEcmwfFallback,
+  parseEcmwfIndex,
+  readEcmwfPath,
+  snowInches,
+  stepsFromEcmwf,
+  waterMeters,
+} from './ecmwf-open.js'
+
+const FIXTURE = new URL('./fixtures/ecmwf-ifs-2t.grib2', import.meta.url)
+
+test('IFS and AIFS lead hours follow the open-data step schedule', () => {
+  const ifs = ecmwfLeadHours('ifs')
+  const aifs = ecmwfLeadHours('aifs')
+  assert.equal(ifs[0], 3)
+  assert.ok(ifs.includes(144))
+  assert.ok(ifs.includes(150))
+  assert.equal(ifs.at(-1), 240)
+  assert.equal(ifs.includes(147), false)
+  assert.equal(ifs.length, 64)
+  assert.deepEqual(aifs.slice(0, 2), [6, 12])
+  assert.equal(aifs.at(-1), 240)
+  assert.equal(aifs.length, 40)
+  assert.equal(
+    ecmwfObject('aifs', { ymd: '20261213', hh: '12' }, 6),
+    '20261213/12z/aifs-single/0p25/oper/20261213120000-6h-oper-fc',
+  )
+})
+
+test('an ECMWF index selects the byte range for one surface field', () => {
+  const rows = parseEcmwfIndex(
+    [
+      '{"param":"2t","levtype":"sfc","_offset":10,"_length":20}',
+      '{"param":"tp","levtype":"pl","levelist":"500","_offset":30,"_length":40}',
+      '{"param":"tp","levtype":"sfc","_offset":100,"_length":50}',
+    ].join('\n'),
+  )
+  assert.deepEqual(ecmwfFieldRange(rows, 'tp'), { offset: 100, length: 50 })
+  assert.equal(ecmwfFieldRange(rows, 'sf'), null)
+})
+
+test('accumulated metres become per-step amounts and snow follows sf or freezing rain', () => {
+  const steps = accumToStep([0.01, 0.025, 0.025, null, 0.04])
+  assert.equal(steps[0], 0.01)
+  assert.ok(Math.abs(steps[1] - 0.015) < 1e-12)
+  assert.equal(steps[2], 0)
+  assert.equal(steps[3], null)
+  assert.equal(steps[4], 0.015)
+  assert.equal(waterMeters('ifs', 0.00299), 0.00299)
+  assert.equal(waterMeters('aifs', 3.46875), 0.00346875)
+  const fromSnow = snowInches({ sfMeters: 0.001, precipMeters: 0.01, tempK: 280 })
+  assert.equal(fromSnow.via, 'sf')
+  assert.ok(Math.abs(fromSnow.snowIn - 0.3937007874015748) < 1e-9)
+  const frozen = snowInches({ sfMeters: null, precipMeters: 0.002, tempK: 270 })
+  assert.equal(frozen.via, 'temp')
+  assert.ok(Math.abs(frozen.snowIn - 0.7874015748031496) < 1e-9)
+  assert.equal(snowInches({ sfMeters: null, precipMeters: 0.002, tempK: 280 }).snowIn, 0)
+  const built = stepsFromEcmwf(
+    'ifs',
+    [
+      { hour: 3, tempK: 270, u: 2, v: 0, gust: 4, tp: 0.003, sf: 0.002 },
+      { hour: 6, tempK: 271, u: 1, v: 1, gust: null, tp: 0.005, sf: 0.002 },
+    ],
+    Date.parse('2026-12-13T12:00:00Z'),
+  )
+  assert.equal(built.usedSf, true)
+  assert.equal(built.usedTemp, false)
+  assert.match(ecmwfSnowNote(true, false), /snowfall field/)
+  assert.match(ecmwfSnowNote(false, true), /10:1 from precipitation/)
+  assert.equal(built.steps[0].stepMs, 3 * HOUR_MS)
+  assert.ok(Math.abs(built.steps[0].snowIn - 0.002 * 39.37007874015748 * 10) < 1e-9)
+  assert.equal(built.steps[1].snowIn, 0)
+  assert.ok(Math.abs(built.steps[1].precipIn - 0.002 * 39.37007874015748) < 1e-9)
+  assert.ok(built.steps[0].gustMph > built.steps[0].windMph)
+  const fallback = stepsFromEcmwf('aifs', [{ hour: 6, tempK: 270, u: 0, v: 1, tp: 2.54, sf: null }], 0)
+  assert.equal(fallback.usedTemp, true)
+  assert.ok(Math.abs(fallback.steps[0].snowIn - (2.54 / 1000) * 39.37007874015748 * 10) < 1e-6)
+})
+
+test('CCSDS GRIB2 samples the nearest IFS cell for Mt Hood Meadows', () => {
+  const [message] = decodeGrib(fs.readFileSync(FIXTURE))
+  const index = gridIndex(message.grid, 45.331, -121.667)
+  assert.equal(message.grid.ni, 1440)
+  assert.equal(message.grid.nj, 721)
+  assert.equal(index, 257993)
+  assert.ok(Math.abs(message.values[index] - 269.964447) < 0.001)
+  assert.ok(Math.abs(message.values[0] - 249.214447) < 0.001)
+  assert.equal(message.values.length, 1440 * 721)
+})
+
+test('429, 5xx, and timeout fall through to ECMWF Open Data and a 400 does not', async () => {
+  const cases = [
+    Object.assign(new Error('HTTP 429'), { status: 429 }),
+    Object.assign(new Error('HTTP 503'), { status: 503 }),
+    new Error('Upstream timed out'),
+  ]
+  for (const failure of cases) {
+    let ecmwf = 0
+    const result = await fetchWithEcmwfFallback({
+      fetchOpenMeteo: async () => {
+        throw failure
+      },
+      fetchEcmwf: async () => {
+        ecmwf += 1
+        return { sourceLabel: 'ECMWF Open Data' }
+      },
+    })
+    assert.equal(ecmwf, 1)
+    assert.equal(result.sourceLabel, 'ECMWF Open Data')
+  }
+  let ecmwf = 0
+  await assert.rejects(
+    fetchWithEcmwfFallback({
+      fetchOpenMeteo: async () => {
+        throw Object.assign(new Error('HTTP 400'), { status: 400 })
+      },
+      fetchEcmwf: async () => {
+        ecmwf += 1
+        return {}
+      },
+    }),
+    (error) => error.status === 400,
+  )
+  assert.equal(ecmwf, 0)
+  let openMeteo = 0
+  await fetchWithEcmwfFallback({
+    force: true,
+    fetchOpenMeteo: async () => {
+      openMeteo += 1
+      return { sourceLabel: 'Open-Meteo' }
+    },
+    fetchEcmwf: async () => ({ sourceLabel: 'ECMWF Open Data' }),
+  })
+  assert.equal(openMeteo, 0)
+})
+
+test('a 429 from data.ecmwf.int uses the AWS mirror', async () => {
+  const urls = []
+  const text = await readEcmwfPath('20261213/12z/ifs/0p25/oper/file.index', {
+    fetchImpl: async (url) => {
+      urls.push(url)
+      if (url.startsWith('https://data.ecmwf.int')) {
+        throw Object.assign(new Error('HTTP 429'), { status: 429 })
+      }
+      return new Response('{"param":"2t"}\n', { status: 200 })
+    },
+  })
+  assert.match(text, /2t/)
+  assert.match(urls[0], /^https:\/\/data\.ecmwf\.int/)
+  assert.match(urls[1], /^https:\/\/ecmwf-forecasts\.s3\.eu-central-1\.amazonaws\.com/)
+  assert.equal(urls.length, 2)
+})
+
+test('ECMWF models refresh on the 6-hour cycle and via=ecmwf is a non-blocking route', () => {
+  assert.equal(ECMWF_CHECK_INTERVAL_MS, 6 * HOUR_MS)
+  const source = fs.readFileSync(new URL('./index.js', import.meta.url), 'utf8')
+  assert.match(source, /via=ecmwf|req\.query\.via/)
+  assert.match(source, /requestEcmwf/)
+  const handler = source.slice(source.indexOf("app.get('/api/forecast'"), source.indexOf("app.get('/api/series'"))
+  assert.doesNotMatch(handler, /await /)
+})

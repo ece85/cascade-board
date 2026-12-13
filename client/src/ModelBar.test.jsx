@@ -40,5 +40,13 @@ describe('forecast model switch', () => {
       'ECMWF IFS 0.25° loading…',
     )
     expect(describeForecast({ modelLabel: 'ECMWF AIFS 0.25°', status: 'error' })).toBe('ECMWF AIFS 0.25° unavailable')
+    expect(
+      describeForecast({
+        modelLabel: 'ECMWF IFS 0.25°',
+        runTime: Date.parse('2026-12-13T12:00:00Z'),
+        status: 'ready',
+        sourceLabel: 'ECMWF Open Data',
+      }),
+    ).toMatch(/ECMWF IFS 0\.25° · .+ · ECMWF Open Data$/)
   })
 })

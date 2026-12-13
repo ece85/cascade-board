@@ -2,12 +2,12 @@ import { isRetryableUpstream } from './forecast-keep.js'
 import { USER_AGENT } from './http.js'
 
 const HOUR_MS = 60 * 60 * 1000
-const BATCH = 40
+const BATCH = 80
 const BATCH_GAP_MS = 800
 
-// The previous-runs host serves the same model fields from a different
-// rate-limit pool. It is the fallback when api.open-meteo.com returns
-// 429, 5xx, or times out.
+// previous-runs is a second host for 5xx and timeouts. A 429 is the shared
+// per-IP limit, so the other Open-Meteo host is not called; the forecast
+// coordinator goes to ECMWF Open Data instead.
 export const OPEN_METEO_HOSTS = [
   'https://api.open-meteo.com',
   'https://previous-runs-api.open-meteo.com',
@@ -100,6 +100,25 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
+// Stations that share a 0.25° cell get one Open-Meteo coordinate. The
+// returned series is copied to every station in the cell.
+export function stationsByGridCell(stations, step = 0.25) {
+  const groups = new Map()
+  for (const station of stations || []) {
+    if (!Number.isFinite(station.lat) || !Number.isFinite(station.lon)) continue
+    const lat = Math.round(station.lat / step) * step
+    const lon = Math.round(station.lon / step) * step
+    const key = `${lat.toFixed(2)},${lon.toFixed(2)}`
+    if (!groups.has(key)) groups.set(key, { key, station, ids: [] })
+    groups.get(key).ids.push(station.id)
+  }
+  return [...groups.values()]
+}
+
+export function isOpenMeteoRateLimit(error) {
+  return error?.status === 429 || /HTTP 429/.test(String(error?.message || ''))
+}
+
 function tryNextHost(error) {
   if (isRetryableUpstream(error)) return true
   return !/HTTP (400|401|404|422)/.test(String(error?.message || ''))
@@ -152,14 +171,22 @@ async function fetchHost(modelId, stations, fetchJsonFn, host) {
 }
 
 async function fetchOpenMeteoNow(modelId, stations, fetchJsonFn) {
-  const list = (stations || []).filter((station) => Number.isFinite(station.lat) && Number.isFinite(station.lon))
-  if (!list.length) throw new Error('No stations to forecast')
+  const groups = stationsByGridCell(stations)
+  if (!groups.length) throw new Error('No stations to forecast')
+  const reps = groups.map((group) => group.station)
   let last = null
   for (const host of OPEN_METEO_HOSTS) {
     try {
-      return await fetchHost(modelId, list, fetchJsonFn, host)
+      const fetched = await fetchHost(modelId, reps, fetchJsonFn, host)
+      const byId = {}
+      for (const group of groups) {
+        const steps = fetched.stations[group.station.id]
+        for (const id of group.ids) byId[id] = steps
+      }
+      return { ...fetched, stations: byId }
     } catch (error) {
       last = error
+      if (isOpenMeteoRateLimit(error)) throw error
       if (!tryNextHost(error)) throw error
     }
   }

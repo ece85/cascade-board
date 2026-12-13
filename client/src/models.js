@@ -26,6 +26,8 @@ export function describeForecast(forecast) {
     return `${name} loading…`
   }
   const when = fmtWhen(forecast.runTime)
-  if (forecast.stale || forecast.status === 'stale') return `${name} · ${when} · stale`
-  return `${name} · ${when}`
+  const parts = [name, when]
+  if (forecast.sourceLabel) parts.push(forecast.sourceLabel)
+  if (forecast.stale || forecast.status === 'stale') parts.push('stale')
+  return parts.join(' · ')
 }
