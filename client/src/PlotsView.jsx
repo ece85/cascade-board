@@ -2,6 +2,7 @@ import { useState } from 'react'
 import AvalancheSection, { PlotSummary } from './Avalanche'
 import { TimeChart } from './Charts'
 import { METRICS, RANGES, chartDomain, clipPlot, fmtNum, fmtWhen, matchesQuery, withForecast } from './format'
+import { skiOutlook } from './outlook.js'
 import { applyForecastAccum } from './snow'
 
 export const PRECIP_SNOW_LINE = {
@@ -48,6 +49,17 @@ function StationPlot({ station, row, forecastRow, avalanche, metrics, range, ope
       ? clipPlot(applyForecastAccum(withForecast(row.points, forecastRow?.points, now), forecastRow?.points, now), domain.t0, domain.t1)
       : []
   const totals = forecastRow?.totals
+  const depthPoint = [...(row?.points || [])].reverse().find((point) => !point.forecast && point.depthIn != null)
+  const outlook = skiOutlook({
+    steps: forecastRow?.points,
+    depthIn: depthPoint?.depthIn ?? null,
+    lat: place?.lat,
+    lon: place?.lon,
+    elevationFt: place?.elevationFt ?? null,
+    now,
+    horizonMs: range.hours * 60 * 60 * 1000,
+  })
+  const chartPlace = { lat: place?.lat, lon: place?.lon }
   return (
     <article className="panel" data-testid="plot-panel" data-station={id} data-open={open ? 'true' : 'false'}>
       <header className="plot-head">
@@ -63,6 +75,12 @@ function StationPlot({ station, row, forecastRow, avalanche, metrics, range, ope
               snow24={totals?.snow24}
               observedAt={row?.observedAt || row?.points?.at(-1)?.t}
             />
+            {outlook.text ? (
+              <span className={`ski-outlook ski-outlook-${outlook.kind}`} data-testid="ski-outlook">
+                <span>{outlook.text}</span>
+                {outlook.detail ? <span className="ski-outlook-detail">{outlook.detail}</span> : null}
+              </span>
+            ) : null}
           </span>
         </button>
         <button type="button" onClick={() => onRemove(id)}>
@@ -102,6 +120,8 @@ function StationPlot({ station, row, forecastRow, avalanche, metrics, range, ope
               range={range.id}
               now={now}
               domain={domain}
+              lat={chartPlace.lat}
+              lon={chartPlace.lon}
               kind={NEW_SNOW_CHART.kind}
               yLabel={NEW_SNOW_CHART.yLabel}
               min={NEW_SNOW_CHART.min}
@@ -113,7 +133,7 @@ function StationPlot({ station, row, forecastRow, avalanche, metrics, range, ope
         )}
         {metrics.includes('depth') && (
           <ChartBlock title="Snow depth">
-            <TimeChart points={points} range={range.id} now={now} domain={domain} yLabel="inches" series={[{ key: 'depthIn', color: '#8fd4ef', label: 'Depth' }]} />
+            <TimeChart points={points} range={range.id} now={now} domain={domain} lat={chartPlace.lat} lon={chartPlace.lon} yLabel="inches" series={[{ key: 'depthIn', color: '#8fd4ef', label: 'Depth' }]} />
           </ChartBlock>
         )}
         {metrics.includes('precip') && (
@@ -123,6 +143,8 @@ function StationPlot({ station, row, forecastRow, avalanche, metrics, range, ope
               range={range.id}
               now={now}
               domain={domain}
+              lat={chartPlace.lat}
+              lon={chartPlace.lon}
               yLabel="inches"
               min={0}
               series={[{ key: 'precipCumIn', color: '#8eb0f2', label: 'Precip' }]}
@@ -131,7 +153,7 @@ function StationPlot({ station, row, forecastRow, avalanche, metrics, range, ope
         )}
         {metrics.includes('temp') && (
           <ChartBlock title="Temperature">
-            <TimeChart points={points} range={range.id} now={now} domain={domain} yLabel="°F" series={[{ key: 'tempF', color: '#f0a090', label: 'Temp' }]} />
+            <TimeChart points={points} range={range.id} now={now} domain={domain} lat={chartPlace.lat} lon={chartPlace.lon} yLabel="°F" series={[{ key: 'tempF', color: '#f0a090', label: 'Temp' }]} />
           </ChartBlock>
         )}
         {metrics.includes('wind') && (
@@ -141,6 +163,8 @@ function StationPlot({ station, row, forecastRow, avalanche, metrics, range, ope
               range={range.id}
               now={now}
               domain={domain}
+              lat={chartPlace.lat}
+              lon={chartPlace.lon}
               yLabel="mph"
               min={0}
               series={[
@@ -157,6 +181,8 @@ function StationPlot({ station, row, forecastRow, avalanche, metrics, range, ope
               range={range.id}
               now={now}
               domain={domain}
+              lat={chartPlace.lat}
+              lon={chartPlace.lon}
               kind="dot"
               yLabel="degrees"
               min={0}
@@ -174,6 +200,8 @@ function StationPlot({ station, row, forecastRow, avalanche, metrics, range, ope
               range={range.id}
               now={now}
               domain={domain}
+              lat={chartPlace.lat}
+              lon={chartPlace.lon}
               yLabel="feet"
               series={[{ key: 'freezingFt', color: '#9fd8c8', label: 'Freezing level' }]}
             />
@@ -182,7 +210,7 @@ function StationPlot({ station, row, forecastRow, avalanche, metrics, range, ope
         {metrics.includes('swe') && (
           <ChartBlock title="Snow water equivalent">
             {row.source === 'snotel' ? (
-              <TimeChart points={points} range={range.id} now={now} domain={domain} yLabel="inches" series={[{ key: 'sweIn', color: '#8ed7b0', label: 'SWE' }]} />
+              <TimeChart points={points} range={range.id} now={now} domain={domain} lat={chartPlace.lat} lon={chartPlace.lon} yLabel="inches" series={[{ key: 'sweIn', color: '#8ed7b0', label: 'SWE' }]} />
             ) : (
               <p className="chart-empty">SWE is reported by SNOTEL. This NWAC station does not have it.</p>
             )}

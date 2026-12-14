@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { TimeChart, chartTipText, nearestChartPoint } from './Charts'
 import { chartDomain } from './format'
 import { NEW_SNOW_CHART } from './PlotsView'
+import { pacificWallTime } from './time'
 
 describe('chart touch readout', () => {
   const points = [
@@ -155,5 +156,42 @@ describe('new snow chart', () => {
     const wider = document.querySelector('svg')
     expect(Number(wider.getAttribute('data-t1')) - Number(wider.getAttribute('data-t0'))).toBe(336 * hour)
     expect(Number(wider.getAttribute('data-t1')) - Number(wider.getAttribute('data-t0'))).toBeGreaterThan(48 * hour)
+  })
+
+  it('draws 12-hour gridlines, night bands, and a now marker', () => {
+    class Observer {
+      observe() {}
+      disconnect() {}
+    }
+    globalThis.ResizeObserver = Observer
+    const t0 = pacificWallTime(2026, 12, 14, 0)
+    const hour = 60 * 60 * 1000
+    const now = t0 + 18 * hour
+    render(
+      createElement(TimeChart, {
+        points: [
+          { t: t0, tempF: 30 },
+          { t: now, tempF: 28 },
+          { t: t0 + 48 * hour, tempF: 26, forecast: true },
+        ],
+        now,
+        domain: { t0, t1: t0 + 48 * hour },
+        range: '24h',
+        lat: 45.331,
+        lon: -121.667,
+        yLabel: '°F',
+        series: [{ key: 'tempF', color: '#f0a090', label: 'Temp' }],
+      }),
+    )
+    const grid = [...document.querySelectorAll('.grid-x')].map((node) => node.getAttribute('data-hour'))
+    expect(grid.length).toBeGreaterThan(2)
+    expect(grid.every((hourOfDay) => hourOfDay === '0' || hourOfDay === '12')).toBe(true)
+    expect([...document.querySelectorAll('[data-xlabel="true"]')].some((node) => node.getAttribute('data-hour') === '12')).toBe(true)
+    expect(document.querySelectorAll('.night').length).toBeGreaterThan(0)
+    expect(document.querySelector('.grid-y')).toBeTruthy()
+    expect(document.querySelector('.now-marker')).toBeTruthy()
+    const night = document.querySelector('.night')
+    const nowLine = document.querySelector('.now-marker')
+    expect(night.compareDocumentPosition(nowLine) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 })

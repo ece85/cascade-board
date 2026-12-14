@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { fmtTick } from './format'
+import { nightIntervals, timeAxisMarks } from './time.js'
 
 function niceTicks(low, high, count = 4) {
   const span = high - low
@@ -65,7 +66,7 @@ export function nearestChartPoint(points, xOf, localX, maxDistance = 40) {
   return best
 }
 
-export function TimeChart({ points, kind = 'line', series, lines = [], yLabel, min, max, ticks, tickFormat, range, now, overlay, domain }) {
+export function TimeChart({ points, kind = 'line', series, lines = [], yLabel, min, max, ticks, tickFormat, range, now, overlay, domain, lat, lon }) {
   const ref = useRef(null)
   const svgRef = useRef(null)
   const [tip, setTip] = useState(null)
@@ -147,8 +148,8 @@ export function TimeChart({ points, kind = 'line', series, lines = [], yLabel, m
   const yRight = (value) => pad.t + ((overlayHigh - value) / (overlayHigh - overlayLow)) * plotH
   const yTicks = ticks || niceTicks(low, high, 4)
   const overlayTicks = overlayOn ? niceTicks(overlayLow, overlayHigh, 4) : []
-  const xCount = width < 520 ? 3 : 5
-  const xTicks = Array.from({ length: xCount }, (_, index) => t0 + ((t1 - t0) * index) / (xCount - 1))
+  const xMarks = timeAxisMarks(t0, t1, { range: range || '7d', plotWidth: plotW })
+  const nights = nightIntervals(lat, lon, t0, t1)
   const gaps = []
   for (let index = 1; index < points.length; index += 1) {
     const delta = points[index].t - points[index - 1].t
@@ -242,9 +243,20 @@ export function TimeChart({ points, kind = 'line', series, lines = [], yLabel, m
         onPointerMove={showTip}
         onPointerLeave={() => setTip(null)}
       >
+        {nights.map((band) => (
+          <rect
+            key={`${band.t0}-${band.t1}`}
+            className="night"
+            data-night="true"
+            x={x(band.t0)}
+            y={pad.t}
+            width={Math.max(0, x(band.t1) - x(band.t0))}
+            height={plotH}
+          />
+        ))}
         {yTicks.map((tick) => (
           <g key={tick}>
-            <line x1={pad.l} x2={width - pad.r} y1={y(tick)} y2={y(tick)} className="grid" />
+            <line x1={pad.l} x2={width - pad.r} y1={y(tick)} y2={y(tick)} className="grid grid-y" />
             <text x={pad.l - 6} y={y(tick) + 3} textAnchor="end" className="tick">
               {tickFormat ? tickFormat(tick) : formatTickValue(tick)}
             </text>
@@ -338,19 +350,51 @@ export function TimeChart({ points, kind = 'line', series, lines = [], yLabel, m
               />
             )
           })}
+        {xMarks.map((mark) => (
+          <line
+            key={`grid-${mark.t}`}
+            className="grid grid-x"
+            data-hour={mark.hour}
+            x1={x(mark.t)}
+            x2={x(mark.t)}
+            y1={pad.t}
+            y2={pad.t + plotH}
+          />
+        ))}
         {now != null && now >= t0 && now <= t1 && (
-          <g>
-            <line x1={x(now)} x2={x(now)} y1={pad.t} y2={pad.t + plotH} stroke="#f4e7c5" strokeDasharray="2 3" />
+          <g className="now-marker">
+            <line className="now-line" x1={x(now)} x2={x(now)} y1={pad.t} y2={pad.t + plotH} stroke="#f4e7c5" strokeDasharray="2 3" />
             <text x={Math.min(width - pad.r - 4, x(now) + 4)} y={pad.t + 10} className="tick now-label">
               now
             </text>
           </g>
         )}
-        {xTicks.map((tick) => (
-          <text key={tick} x={x(tick)} y={height - 6} textAnchor="middle" className="tick">
-            {fmtTick(tick, tickRange)}
-          </text>
-        ))}
+        {xMarks.map((mark) => {
+          if (!mark.label) return null
+          const px = x(mark.t)
+          let anchor = 'middle'
+          let labelX = px
+          if (px < pad.l + 34) {
+            anchor = 'start'
+            labelX = pad.l
+          } else if (px > width - pad.r - 34) {
+            anchor = 'end'
+            labelX = width - pad.r
+          }
+          return (
+            <text
+              key={`label-${mark.t}`}
+              x={labelX}
+              y={height - 6}
+              textAnchor={anchor}
+              className={mark.thin ? 'tick tick-x thin' : 'tick tick-x'}
+              data-hour={mark.hour}
+              data-xlabel="true"
+            >
+              {mark.label}
+            </text>
+          )
+        })}
       </svg>
       <div className="chart-legend">
         {series.map((item) => (

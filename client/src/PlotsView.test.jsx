@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 import { useState } from 'react'
 import PlotsView from './PlotsView'
+import { skiOutlook } from './outlook'
 
 const HOOD = {
   id: 'nwac:42',
@@ -111,5 +112,50 @@ describe('collapsible plot panels', () => {
     expect(screen.queryByTestId('avy-section')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Expand all' }))
     expect(screen.getAllByTestId('avy-section')).toHaveLength(2)
+  })
+
+  it('shows the ski outlook in a collapsed header and replaces it when the forecast changes', () => {
+    const now = Date.now()
+    const hour = 60 * 60 * 1000
+    const cold = []
+    const light = []
+    for (let i = 1; i <= 10; i += 1) {
+      cold.push({ t: now + i * hour, stepMs: hour, snowIn: 1, precipIn: 0.1, tempF: 24, windMph: 8, gustMph: null })
+      light.push({ t: now + i * hour, stepMs: hour, snowIn: 0.1, precipIn: 0.01, tempF: 30, windMph: 4, gustMph: null })
+    }
+    const station = { ...HOOD, id: 'nwac:43', name: 'Mt Hood Meadows Base' }
+    const expected = skiOutlook({
+      steps: cold,
+      depthIn: 40,
+      lat: station.lat,
+      lon: station.lon,
+      elevationFt: station.elevationFt,
+      now,
+      horizonMs: 168 * hour,
+    })
+    const view = (points) => (
+      <PlotsView
+        stations={[station]}
+        selected={[station.id]}
+        seriesById={{ [station.id]: { ...station, hours: 168, points: [{ t: now - hour, depthIn: 40 }] } }}
+        forecastById={{ [station.id]: { totals: { snow24: 8 }, points, modelLabel: 'Google AI (AIGFS)' } }}
+        avalanche={AVALANCHE}
+        open={[]}
+        metrics={[]}
+        range="7d"
+        onToggle={() => {}}
+        onRange={() => {}}
+        onMetrics={() => {}}
+        onOpen={() => {}}
+        compact
+      />
+    )
+    const { unmount } = render(view(cold))
+    const header = screen.getByRole('button', { name: /Mt Hood Meadows Base/ })
+    expect(header.getAttribute('aria-expanded')).toBe('false')
+    expect(header.textContent).toContain(expected.text)
+    unmount()
+    render(view(light))
+    expect(screen.getByTestId('ski-outlook').textContent).toMatch(/No big storms/)
   })
 })
