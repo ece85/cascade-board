@@ -48,5 +48,18 @@ describe('forecast model switch', () => {
         sourceLabel: 'ECMWF Open Data',
       }),
     ).toMatch(/ECMWF IFS 0\.25° · .+ · ECMWF Open Data$/)
+    expect(screen.getByRole('button', { name: 'Google AI (AIGFS)' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Google AI (AIGFS)' }))
+    expect(chosen).toBe('graphcast025')
+    expect(
+      describeForecast({
+        model: 'graphcast025',
+        modelLabel: 'Google AI (AIGFS)',
+        runTime: Date.parse('2026-12-14T06:00:00Z'),
+        status: 'ready',
+        sourceLabel: 'NOAA NOMADS',
+        fieldNote: 'no gusts or freezing level',
+      }),
+    ).toMatch(/Google AI \(AIGFS\) · .+ · NOAA NOMADS · no gusts or freezing level$/)
   })
 })

@@ -85,6 +85,7 @@ button:hover { border-color: #6d8498; }
 }
 
 .segmented { display: flex; gap: 4px; }
+.model-bar .segmented { flex-wrap: wrap; }
 
 .model-bar {
   display: flex;

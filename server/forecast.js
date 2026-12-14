@@ -1,4 +1,5 @@
 import { accumulateSnow, FORECAST_WINDOWS, HOUR_MS } from '../client/src/snow.js'
+import { AIGFS_FIELD_NOTE, AIGFS_MODEL_ID, AIGFS_SNOW_NOTE, ingestAigfsRun } from './aigfs.js'
 import { readJson, writeJson } from './cache.js'
 import { ECMWF_SOURCE_LABEL, fetchEcmwfOpen, fetchWithEcmwfFallback } from './ecmwf-open.js'
 import { cleanErrorMessage, hasForecastData, retainForecast, retryDelay } from './forecast-keep.js'
@@ -66,9 +67,22 @@ export const MODELS = {
     horizonHours: 240,
     cache: 'forecast-ecmwf-aifs025.json',
   },
+  [AIGFS_MODEL_ID]: {
+    id: AIGFS_MODEL_ID,
+    label: 'Google AI (AIGFS)',
+    short: 'Google',
+    source:
+      'NOAA NOMADS aigfs.tCCz.sfc.fFFF.grib2, then AWS noaa-nws-graphcastgfs-pds, then Open-Meteo ncep_aigfs025',
+    snowRatio: 10,
+    snowNote: AIGFS_SNOW_NOTE,
+    fieldNote: AIGFS_FIELD_NOTE,
+    horizonHours: 384,
+    cache: 'forecast-graphcast025.json',
+  },
 }
 
-const MODEL_ALIAS = { ecmwf_aifs025: 'ecmwf_aifs025_single' }
+const MODEL_ALIAS = { ecmwf_aifs025: 'ecmwf_aifs025_single', aigfs025: AIGFS_MODEL_ID }
+const ECMWF_MODEL_IDS = ['ecmwf_ifs025', 'ecmwf_aifs025_single']
 
 export function resolveModel(id) {
   const key = MODEL_ALIAS[id] || id
@@ -282,6 +296,7 @@ export function describeForecast(source, ids = [], now = Date.now(), meta = null
           ? SNOW_RATIO
           : meta.snowRatio,
     snowNote: source?.snowNote || meta?.snowNote || GFS_SNOW_NOTE,
+    fieldNote: source?.fieldNote || meta?.fieldNote || null,
     horizonHours: meta?.horizonHours || HORIZON_HOURS,
     hoursReceived: source?.hoursReceived ?? null,
     stations,
@@ -515,6 +530,31 @@ async function ingestEcmwfModel(meta, stations, { force = false } = {}) {
   }
 }
 
+async function ingestAigfs(stations) {
+  const previous = records[AIGFS_MODEL_ID]
+  const fetched = await ingestAigfsRun(stations, { previous })
+  if (fetched.unchanged && hasForecastData(previous)) {
+    return { ...previous, status: 'ready', stale: false, error: null }
+  }
+  const meta = MODELS[AIGFS_MODEL_ID]
+  return {
+    model: meta.id,
+    modelLabel: meta.label,
+    source: fetched.source || meta.source,
+    sourceLabel: fetched.sourceLabel,
+    snowRatio: fetched.snowRatio === undefined ? meta.snowRatio : fetched.snowRatio,
+    snowNote: fetched.snowNote || meta.snowNote,
+    fieldNote: fetched.fieldNote || meta.fieldNote,
+    runTime: fetched.runTime,
+    fetchedAt: Date.now(),
+    status: 'ready',
+    stale: false,
+    error: null,
+    hoursReceived: fetched.hoursReceived,
+    stations: fetched.stations,
+  }
+}
+
 async function stationsForForecast() {
   if (!stationLoader) throw new Error('Forecast station list is not configured')
   if (cachedStations?.length) return cachedStations
@@ -542,11 +582,16 @@ async function refreshModel(id) {
   preferEcmwf[id] = false
   try {
     const stations = await stationsForForecast()
-    const next = id === MODEL_ID ? await ingestGfs(stations) : await ingestEcmwfModel(meta, stations, { force })
+    const next =
+      id === MODEL_ID
+        ? await ingestGfs(stations)
+        : id === AIGFS_MODEL_ID
+          ? await ingestAigfs(stations)
+          : await ingestEcmwfModel(meta, stations, { force })
     records[id] = next
     writeJson(meta.cache, next)
     attempts[id] = 0
-    schedule(id, id === MODEL_ID ? CHECK_INTERVAL_MS : ECMWF_CHECK_INTERVAL_MS)
+    schedule(id, id === MODEL_ID || id === AIGFS_MODEL_ID ? CHECK_INTERVAL_MS : ECMWF_CHECK_INTERVAL_MS)
   } catch (error) {
     console.warn(`${meta.label} refresh failed: ${cleanErrorMessage(error)}`)
     records[id] = retainForecast(records[id], error)
@@ -560,10 +605,16 @@ async function refreshModel(id) {
 }
 
 // `via=ecmwf` on the forecast route. Skips Open-Meteo for the named ECMWF
-// model, or for both Euro and AI when no ECMWF model is named.
-export function requestEcmwf(requested = '') {
+// model, or for both Euro and AI when no ECMWF model is named. AIGFS is
+// never sent down the ECMWF path.
+export function ecmwfRequestIds(requested = '') {
   const resolved = requested ? resolveModel(requested) : ''
-  const ids = resolved && resolved !== MODEL_ID ? [resolved] : ['ecmwf_ifs025', 'ecmwf_aifs025_single']
+  if (ECMWF_MODEL_IDS.includes(resolved)) return [resolved]
+  return [...ECMWF_MODEL_IDS]
+}
+
+export function requestEcmwf(requested = '') {
+  const ids = ecmwfRequestIds(requested)
   for (const id of ids) {
     preferEcmwf[id] = true
     attempts[id] = 0
