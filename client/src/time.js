@@ -173,15 +173,19 @@ export function timeAxisMarks(t0, t1, { range = '7d', plotWidth = 640 } = {}) {
     if (nextMidnight > t1 + HOUR_MS) break
   }
   const spanHours = (t1 - t0) / HOUR_MS
-  const midnightOnly = range === '14d' || spanHours > 8 * 24
   const narrow = plotWidth < 420
-  const candidates = marks.filter((mark) => (midnightOnly || (narrow && spanHours > 60) ? mark.hour === 0 : true))
   const minPx = narrow ? 56 : 52
-  const pxPer = marks.length > 1 ? plotWidth / Math.max(1, (t1 - t0) / (12 * HOUR_MS)) : plotWidth
-  const stepHours = midnightOnly || (narrow && spanHours > 60) ? 24 : 12
+  const pxPer12 = plotWidth / Math.max(1, spanHours / 12)
+  // 7d and 14d axes are 14 and 28 days. A 3-day chart that is two-up is too
+  // narrow for both midnight and noon text, so it keeps midnight labels.
+  // Never stride a mixed set: that drops every midnight and leaves only "12p".
+  const midnightOnly = range === '7d' || range === '14d' || spanHours > 8 * 24 || (narrow && spanHours > 60)
+  const labelEvery = !midnightOnly && pxPer12 >= minPx ? 12 : 24
+  const pxPerLabel = pxPer12 * (labelEvery / 12)
   let stride = 1
-  while (pxPer * (stepHours / 12) * stride < minPx && stride < 8) stride += 1
-  candidates.forEach((mark, index) => {
+  while (pxPerLabel * stride < minPx && stride < 12) stride += 1
+  const labeled = marks.filter((mark) => labelEvery === 12 || mark.hour === 0)
+  labeled.forEach((mark, index) => {
     if (index % stride !== 0) return
     mark.label = tickLabel(mark, range)
     mark.thin = spanHours > 72 || narrow

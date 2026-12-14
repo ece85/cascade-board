@@ -21,6 +21,18 @@ describe('Pacific 12-hour axis', () => {
     expect(marks.filter((mark) => mark.hour === 0 && mark.label).length).toBeGreaterThan(0)
   })
 
+  it('keeps midnight labels when a 3-day chart is too narrow for noon text', () => {
+    const t0 = pacificWallTime(2026, 12, 13, 6)
+    const marks = timeAxisMarks(t0, t0 + 6 * 24 * HOUR, { range: '3d', plotWidth: 520 })
+    const labels = marks.filter((mark) => mark.label)
+    expect(marks.filter((mark) => mark.hour === 12).length).toBeGreaterThan(4)
+    expect(labels.some((mark) => mark.hour === 0)).toBe(true)
+    expect(labels.every((mark) => mark.hour === 0)).toBe(true)
+    const wide = timeAxisMarks(t0, t0 + 6 * 24 * HOUR, { range: '3d', plotWidth: 1400 })
+    expect(wide.some((mark) => mark.label === '12p')).toBe(true)
+    expect(wide.some((mark) => mark.hour === 0 && mark.label)).toBe(true)
+  })
+
   it('keeps 12-hour gridlines on a 14-day axis and labels midnights only', () => {
     const t0 = pacificWallTime(2026, 12, 1, 8)
     const marks = timeAxisMarks(t0, t0 + 28 * 24 * HOUR, { range: '14d', plotWidth: 900 })
