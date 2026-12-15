@@ -1,0 +1,26 @@
+{
+  "UNITS": {
+    "air_temp": "fahrenheit",
+    "precip_accum_one_hour": "inches",
+    "snow_depth": "inches",
+    "snow_depth_24h": "inches"
+  },
+  "VARIABLES": [
+    { "variable": "air_temp", "name": "Air Temperature" },
+    { "variable": "precip_accum_one_hour", "name": "Precipitation 1 Hour" },
+    { "variable": "snow_depth", "name": "Snow Depth" }
+  ],
+  "STATION": [
+    {
+      "stid": "43",
+      "name": "Mt. Hood Meadows Base",
+      "observations": {
+        "date_time": ["2026-12-15T12:00:00Z", "2026-12-15T13:00:00Z", "2026-12-15T14:00:00Z"],
+        "air_temp": [26, 25, 25],
+        "precip_accum_one_hour": [0.04, 0.03, 0.01],
+        "snow_depth": [23, 24, 24],
+        "snow_depth_24h": [31, 31, 31]
+      }
+    }
+  ]
+}

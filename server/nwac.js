@@ -1,7 +1,8 @@
 import { readJson, writeJson } from './cache.js'
 import { precipHoursFromCumulative, buildSeries, chooseAirTemp, elevationFromVariable, isAirTempName } from './derive.js'
 import { fetchJson, fetchText } from './http.js'
-import { isArchivedName, isFiveMinuteName, num, stampUtc, toDir, toF, toInches, toMph } from './units.js'
+import { hasWind, mergeDonorWind, rankWindDonors, windColumns, windSample, asObservationColumns } from './nwac-wind.js'
+import { isArchivedName, isFiveMinuteName, num, stampUtc, toF, toInches } from './units.js'
 
 export const TOKEN_TTL = 12 * 60 * 60 * 1000
 export const LIST_TTL = 6 * 60 * 60 * 1000
@@ -118,34 +119,23 @@ function arrayName(obs, names) {
   return names.find((name) => Array.isArray(obs[name])) || null
 }
 
-export async function fetchNwacSeries(station) {
-  const end = Date.now() + 60 * 60 * 1000
-  const start = Date.now() - 15 * 24 * 60 * 60 * 1000
-  let token = await getToken()
-  const url = new URL('https://api.snowobs.com/wx/v1/station/data/timeseries/')
-  url.searchParams.set('source', 'nwac')
-  url.searchParams.set('stid', station.stid)
-  url.searchParams.set('start_date', stampUtc(start))
-  url.searchParams.set('end_date', stampUtc(end))
-  url.searchParams.set('token', token)
-  let payload
-  try {
-    payload = await fetchJson(url, { timeout: 12000, retries: 2 })
-  } catch (error) {
-    if (!/HTTP 401|HTTP 403/.test(String(error.message))) throw error
-    token = await getToken({ force: true })
-    url.searchParams.set('token', token)
-    payload = await fetchJson(url, { timeout: 12000, retries: 1 })
-  }
-  const block = payload?.STATION?.[0]
+function stationBlock(payload, stid) {
+  const blocks = Array.isArray(payload?.STATION) ? payload.STATION : []
+  if (!blocks.length) return null
+  return blocks.find((block) => String(block.stid) === String(stid)) || blocks[0]
+}
+
+export function parseNwacTimeseries(payload, station) {
+  const block = stationBlock(payload, station.stid)
   if (!block) throw new Error(`No NWAC observations for ${station.name}`)
-  const obs = block.observations || {}
+  const obs = asObservationColumns(block.observations || {})
   const units = payload.UNITS || {}
   const variables = Array.isArray(payload.VARIABLES) ? payload.VARIABLES : []
   const times = Array.isArray(obs.date_time) ? obs.date_time : []
   const hourKey = arrayName(obs, ['precip_accum_one_hour', 'precip_increment'])
   const cumKey = arrayName(obs, ['precip_accum', 'precip_accum_24h'])
   const at = (name, index) => (Array.isArray(obs[name]) ? obs[name][index] : null)
+  const wind = windColumns(obs)
   const tempCandidates = Object.keys(obs)
     .filter((name) => isAirTempName(name) && Array.isArray(obs[name]))
     .map((name) => ({
@@ -163,14 +153,13 @@ export async function fetchNwacSeries(station) {
     const t = Date.parse(times[i])
     if (Number.isNaN(t)) continue
     const temp = chosenTemp ? toF(chosenTemp.values[i], chosenTemp.unit) : null
-    const wind = toMph(at('wind_speed', i), units.wind_speed)
-    const gust = toMph(at('wind_gust', i), units.wind_gust)
+    const sample = windSample(wind, units, i)
     rows.push({
       t,
       tempF: temp != null && temp >= -90 && temp <= 140 ? temp : null,
-      windMph: wind != null && wind >= 0 && wind <= 200 ? wind : null,
-      gustMph: gust != null && gust >= 0 && gust <= 250 ? gust : null,
-      windDir: toDir(at('wind_direction', i)),
+      windMph: sample.windMph,
+      gustMph: sample.gustMph,
+      windDir: sample.windDir,
       depthRaw: toInches(at('snow_depth', i), units.snow_depth),
       boardRaw: toInches(at('snow_depth_24h', i), units.snow_depth_24h),
       precipHourRaw: hourKey ? toInches(at(hourKey, i), units[hourKey]) : null,
@@ -183,11 +172,63 @@ export async function fetchNwacSeries(station) {
       row.precipHourRaw = hours[index]
     })
   }
-  // Blewett Pass (stid 48) depth is a known bad sensor that sits near 125–200 in.
-  const built = buildSeries(rows, { forceBogusDepth: station.stid === '48', precipSnow: true })
+  let tempNote = null
   if (tempCandidates.length > 1 && chosenTemp) {
     const where = chosenTemp.elevationFt != null ? `${Math.round(chosenTemp.elevationFt)} ft` : 'the station elevation'
-    built.notes.push(`Snow from precip uses ${chosenTemp.name} (${where}), the air-temperature sensor nearest the precip gauge.`)
+    tempNote = `Snow from precip uses ${chosenTemp.name} (${where}), the air-temperature sensor nearest the precip gauge.`
   }
+  return { rows, tempNote }
+}
+
+async function fetchTimeseriesPayload(stid) {
+  const end = Date.now() + 60 * 60 * 1000
+  const start = Date.now() - 15 * 24 * 60 * 60 * 1000
+  let token = await getToken()
+  const url = new URL('https://api.snowobs.com/wx/v1/station/data/timeseries/')
+  url.searchParams.set('source', 'nwac')
+  url.searchParams.set('stid', String(stid))
+  url.searchParams.set('start_date', stampUtc(start))
+  url.searchParams.set('end_date', stampUtc(end))
+  url.searchParams.set('token', token)
+  try {
+    return await fetchJson(url, { timeout: 12000, retries: 2 })
+  } catch (error) {
+    if (!/HTTP 401|HTTP 403/.test(String(error.message))) throw error
+    token = await getToken({ force: true })
+    url.searchParams.set('token', token)
+    return fetchJson(url, { timeout: 12000, retries: 1 })
+  }
+}
+
+export async function fetchNwacSeries(station) {
+  const payload = await fetchTimeseriesPayload(station.stid)
+  const parsed = parseNwacTimeseries(payload, station)
+  let rows = parsed.rows
+  let windNote = null
+  if (!hasWind(rows)) {
+    let donors = []
+    try {
+      donors = rankWindDonors(station.stid, await getNwacStations())
+    } catch {
+      donors = []
+    }
+    for (const donor of donors) {
+      try {
+        const donorPayload = await fetchTimeseriesPayload(donor.stid)
+        const donorRows = parseNwacTimeseries(donorPayload, donor).rows
+        if (!hasWind(donorRows)) continue
+        rows = mergeDonorWind(rows, donorRows)
+        const elev = donor.elevationFt != null ? ` (${Math.round(donor.elevationFt)} ft)` : ''
+        windNote = `Wind speed and gust are from ${donor.name}${elev}. This station has no anemometer.`
+        break
+      } catch {
+        /* The precip series still stands when the ridge anemometer cannot be read. */
+      }
+    }
+  }
+  // Blewett Pass (stid 48) depth is a known bad sensor that sits near 125–200 in.
+  const built = buildSeries(rows, { forceBogusDepth: station.stid === '48', precipSnow: true })
+  if (windNote) built.notes.unshift(windNote)
+  if (parsed.tempNote) built.notes.push(parsed.tempNote)
   return { ...station, ...built, fetchedAt: Date.now() }
 }
