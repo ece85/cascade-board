@@ -239,9 +239,9 @@ test('station-local SNOTEL timestamps convert with the reported UTC offset', () 
   assert.equal(parseStationTime('2026-12-09 06:00', -8), Date.parse('2026-12-09T14:00:00Z'))
 })
 
-test('snow from precip is 10:1 below freezing, zero at and above freezing, and a gap when an input is missing', () => {
+test('snow from precip is 10:1 at and below 32 F, zero above it, and a gap when an input is missing', () => {
   assert.equal(snowFromPrecip(31.9, 0.2), 2)
-  assert.equal(snowFromPrecip(32, 0.2), 0)
+  assert.equal(snowFromPrecip(32, 0.2), 2)
   assert.equal(snowFromPrecip(32.1, 0.2), 0)
   assert.equal(snowFromPrecip(20, 0), 0)
   assert.equal(snowFromPrecip(null, 0.2), null)
@@ -251,7 +251,7 @@ test('snow from precip is 10:1 below freezing, zero at and above freezing, and a
 })
 
 test('snow from precip converts Celsius and millimeters before the 10:1 ratio', () => {
-  assert.equal(snowFromPrecipReading(0, 'celsius', 0.2, 'inches'), 0)
+  assert.equal(snowFromPrecipReading(0, 'celsius', 0.2, 'inches'), 2)
   assert.equal(snowFromPrecipReading(-1, 'degC', 2.54, 'mm'), 1)
   assert.equal(snowFromPrecipReading(31, 'fahrenheit', 1, 'cm'), 3.94)
   assert.equal(snowFromPrecipReading(null, 'celsius', 1, 'mm'), null)
@@ -296,7 +296,32 @@ test('NWAC series carry snow from precip and a series built without that flag do
   const nwac = buildSeries(rows, { precipSnow: true })
   assert.deepEqual(
     nwac.points.map((point) => point.precipSnowIn),
-    [1, 0, null],
+    [1, 2, null],
   )
   assert.equal('precipSnowIn' in buildSeries(rows).points[0], false)
+})
+
+test('the plotted window restarts at the left edge, keeps 32 F, and skips warm or missing hours', () => {
+  const rows = [0, 1, 2, 3, 4, 5].map((index) => ({
+    t: index * HOUR,
+    tempF: [32, 40, 32.04, null, 20, 33][index],
+    windMph: null,
+    gustMph: null,
+    windDir: null,
+    depthRaw: null,
+    boardRaw: null,
+    precipHourRaw: [0.5, 0.4, 0.2, 0.3, null, 0.1][index],
+    sweIn: null,
+  }))
+  const series = buildSeries(rows, { precipSnow: true })
+  assert.deepEqual(
+    series.points.map((point) => point.precipSnowIn),
+    [5, 0, 2, null, null, 0],
+  )
+  const sliced = projectWindow(series, HOUR, 5 * HOUR)
+  assert.deepEqual(
+    sliced.map((point) => point.precipSnowCumIn),
+    [0, 2, 2, 2, 2],
+  )
+  assert.equal(sliced[0].precipHourIn, 0.4)
 })

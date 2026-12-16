@@ -253,12 +253,12 @@ export function chooseAirTemp(candidates, precipElevationFt) {
   })[0]
 }
 
-/** Below 32°F, snow inches = precip inches × 10. At or above freezing, 0. Missing either input is a gap. */
+/** At or below 32°F, snow inches = precip inches × 10. Above 32°F, 0. Missing either input is a gap. */
 export function snowFromPrecip(tempF, precipIn) {
   if (tempF == null || precipIn == null) return null
   if (!Number.isFinite(tempF) || !Number.isFinite(precipIn)) return null
   if (precipIn < 0) return null
-  if (tempF < FREEZING_F) return round(precipIn * PRECIP_SNOW_RATIO, 2)
+  if (tempF <= FREEZING_F) return round(precipIn * PRECIP_SNOW_RATIO, 2)
   return 0
 }
 

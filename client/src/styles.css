@@ -364,7 +364,16 @@ aside {
 .chart .tick-overlay { fill: #ff9f43; }
 .chart .now-label { stroke: #121a21; stroke-width: 3px; paint-order: stroke; }
 .chart-legend { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; font-size: 11px; color: var(--muted); }
-.chart-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; }
+.chart-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; flex: none; }
+.chart-legend .temp-scale {
+  width: 72px;
+  height: 8px;
+  margin-top: 4px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+}
+.chart-legend .legend-copy { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; min-width: 0; }
+.chart-legend .temp-scale-note { font-size: 10px; line-height: 1.25; color: var(--text); }
 .chart-legend .legend-toggle {
   width: auto;
   display: inline-flex;

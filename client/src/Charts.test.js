@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { TimeChart, chartTipText, nearestChartPoint } from './Charts'
 import { chartDomain } from './format'
 import { NEW_SNOW_CHART } from './PlotsView'
+import { PRECIP_SNOW_COLORS } from './snow-color'
 import { pacificWallTime } from './time'
 
 describe('chart touch readout', () => {
@@ -91,12 +92,13 @@ describe('new snow chart', () => {
     )
     const path = document.querySelector('path[data-series="precipSnowCumIn"]')
     expect(path).toBeTruthy()
-    expect(path.getAttribute('stroke')).toBe('#f15bb5')
+    expect(path.getAttribute('stroke')).toMatch(/^url\(#precip-snow-/)
     expect(path.getAttribute('d')).toMatch(/^M/)
+    expect(document.querySelectorAll('linearGradient stop').length).toBeGreaterThan(1)
     expect(screen.getByText('Accumulated')).toBeTruthy()
     const ticks = [...document.querySelectorAll('.tick-overlay')].map((node) => Number(node.textContent))
     expect(Math.max(...ticks)).toBeGreaterThanOrEqual(12)
-    const toggle = screen.getByRole('button', { name: 'Snow from precip (10:1), cumulative' })
+    const toggle = screen.getByRole('button', { name: /Snow from precip \(10:1\), cumulative/ })
     expect(toggle.getAttribute('aria-pressed')).toBe('true')
     const right = [NEW_SNOW_CHART.overlay, ...NEW_SNOW_CHART.lines]
     expect(chartTipText(big[1], NEW_SNOW_CHART.series, right, '24h')).toMatch(/Snow from precip \(10:1\), cumulative 12 · this hour 1\.1/)
@@ -107,6 +109,49 @@ describe('new snow chart', () => {
     expect(screen.getAllByText('Forecast accumulated').length).toBeGreaterThan(0)
     fireEvent.click(toggle)
     expect(document.querySelector('path[data-series="precipSnowCumIn"]')).toBeTruthy()
+  })
+
+  it('colors a flat cumulative line by temperature, including hours above freezing', () => {
+    class Observer {
+      observe() {}
+      disconnect() {}
+    }
+    globalThis.ResizeObserver = Observer
+    const t0 = Date.parse('2026-12-16T12:00:00Z')
+    const hour = 60 * 60 * 1000
+    const temps = [15, 32, 33, 41, null]
+    const points = temps.map((tempF, index) => ({
+      t: t0 + index * hour,
+      tempF,
+      newSnowIn: 0,
+      precipSnowIn: 0,
+      precipSnowCumIn: 4,
+    }))
+    points.push({ t: t0 + 5 * hour, forecast: true, newSnowIn: 0.2, forecastAccumIn: 1 })
+    render(
+      createElement(TimeChart, {
+        points,
+        now: t0 + 4 * hour,
+        kind: NEW_SNOW_CHART.kind,
+        yLabel: NEW_SNOW_CHART.yLabel,
+        min: NEW_SNOW_CHART.min,
+        series: NEW_SNOW_CHART.series,
+        lines: NEW_SNOW_CHART.lines,
+        overlay: NEW_SNOW_CHART.overlay,
+      }),
+    )
+    const path = document.querySelector('path[data-series="precipSnowCumIn"]')
+    const ys = [...path.getAttribute('d').matchAll(/,([0-9.]+)/g)].map((match) => match[1])
+    expect(new Set(ys).size).toBe(1)
+    expect(path.getAttribute('d').split('L').length).toBeGreaterThan(3)
+    const colors = [...document.querySelectorAll('linearGradient stop')].map((stop) => stop.getAttribute('stop-color'))
+    expect(colors[0]).toBe(PRECIP_SNOW_COLORS.cold)
+    expect(colors).toContain(PRECIP_SNOW_COLORS.freezing)
+    expect(colors).toContain(PRECIP_SNOW_COLORS.thaw)
+    expect(colors).toContain(PRECIP_SNOW_COLORS.warm)
+    expect(colors.at(-1)).toBe(PRECIP_SNOW_COLORS.missing)
+    expect(screen.getByText(/32°F dark blue/)).toBeTruthy()
+    expect(document.querySelector('path[data-series="forecastAccumIn"]').getAttribute('stroke')).toBe('#ff9f43')
   })
 
   it('uses the selected range for the x-axis instead of the longest series', () => {

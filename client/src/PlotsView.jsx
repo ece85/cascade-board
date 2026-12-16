@@ -4,11 +4,14 @@ import { TimeChart } from './Charts'
 import { METRICS, RANGES, chartDomain, clipPlot, fmtNum, fmtWhen, matchesQuery, withForecast } from './format'
 import { skiOutlook } from './outlook.js'
 import { applyForecastAccum } from './snow'
+import { PRECIP_SNOW_COLORS, PRECIP_SNOW_SCALE } from './snow-color.js'
 
 export const PRECIP_SNOW_LINE = {
   key: 'precipSnowCumIn',
   incrementKey: 'precipSnowIn',
-  color: '#f15bb5',
+  tempKey: 'tempF',
+  color: PRECIP_SNOW_COLORS.freezing,
+  scale: PRECIP_SNOW_SCALE,
   label: 'Snow from precip (10:1), cumulative',
   axis: 'right',
 }
