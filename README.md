@@ -46,6 +46,7 @@ NWAC does not publish a new-snow field.
 - NWAC wind is `wind_speed` and `wind_gust` (or `wind_speed_average` and `wind_speed_maximum`), in mph. A precip station that has no anemometer uses the wind from the higher station on the same nwac.us page, such as Meadows Base from Meadows Blue. A station with no wind sensor draws no wind line. A reported zero stays zero.
 - NWAC new-snow plots also draw "Snow from precip (10:1), cumulative" on the same right-hand axis as forecast accumulated snow. The total starts at 0 for the plotted window. At or below 32°F each hour adds that hour's precipitation times 10; above 32°F it adds 0. A missing temperature or precipitation hour adds nothing and the line keeps its total. The line is colored by temperature: light blue at 20°F and below, dark blue at 32°F, yellow at 33°F, and red at 40°F and above. A flat stretch above freezing keeps that warm color. The legend shows the scale. SNOTEL plots do not include it.
 - A second dashed 10:1 line uses the same precip and the air temperature from the highest station on the same NWAC page, such as Meadows Blue for Meadows Base. It is drawn only when that higher station reports air temperature. The right-hand axis grows to fit it.
+- Forecast accumulated snow uses those same temperature colors, from the selected model's temperature at each hour, on NWAC and SNOTEL plots. A warm forecast hour stays yellow or red even when the total is flat. The right-hand axis label matches the other axis.
 
 ## Gaps
 

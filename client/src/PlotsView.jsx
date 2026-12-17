@@ -49,7 +49,10 @@ export const NEW_SNOW_CHART = {
   lines: [PRECIP_SNOW_LINE],
   overlay: {
     key: 'forecastAccumIn',
-    color: '#ff9f43',
+    tempKey: 'tempF',
+    forecastTemps: true,
+    color: PRECIP_SNOW_COLORS.freezing,
+    scale: PRECIP_SNOW_SCALE,
     label: 'Forecast accumulated',
     yLabel: 'Forecast accumulated',
     min: 0,

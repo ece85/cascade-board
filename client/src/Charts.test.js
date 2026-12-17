@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { TimeChart, chartTipText, nearestChartPoint } from './Charts'
 import { chartDomain } from './format'
 import { NEW_SNOW_CHART, snowLinesFor } from './PlotsView'
-import { PRECIP_SNOW_COLORS } from './snow-color'
+import { PRECIP_SNOW_COLORS, PRECIP_SNOW_SCALE } from './snow-color'
 import { pacificWallTime } from './time'
 
 describe('chart touch readout', () => {
@@ -150,8 +150,58 @@ describe('new snow chart', () => {
     expect(colors).toContain(PRECIP_SNOW_COLORS.thaw)
     expect(colors).toContain(PRECIP_SNOW_COLORS.warm)
     expect(colors.at(-1)).toBe(PRECIP_SNOW_COLORS.missing)
-    expect(screen.getByText(/32°F dark blue/)).toBeTruthy()
-    expect(document.querySelector('path[data-series="forecastAccumIn"]').getAttribute('stroke')).toBe('#ff9f43')
+    expect(screen.getAllByText(/32°F dark blue/).length).toBeGreaterThan(0)
+    const forecast = document.querySelector('path[data-series="forecastAccumIn"]')
+    expect(forecast.getAttribute('stroke')).not.toBe('#ff9f43')
+    expect(forecast.getAttribute('stroke-dasharray')).toBeNull()
+  })
+
+  it('colors forecast accumulated snow by the forecast temperature and shows the scale without the observed line', () => {
+    class Observer {
+      observe() {}
+      disconnect() {}
+    }
+    globalThis.ResizeObserver = Observer
+    const t0 = Date.parse('2026-12-17T18:00:00Z')
+    const hour = 60 * 60 * 1000
+    const temps = [18, 32, 33, 45]
+    let accum = 0
+    const points = [{ t: t0, tempF: 18, newSnowIn: 0, forecastAccumIn: 0 }]
+    for (const tempF of temps) {
+      if (tempF <= 32) accum += 0.5
+      points.push({
+        t: t0 + points.length * hour,
+        forecast: true,
+        tempF,
+        newSnowIn: tempF <= 32 ? 0.5 : 0,
+        forecastAccumIn: accum,
+      })
+    }
+    render(
+      createElement(TimeChart, {
+        points,
+        now: t0,
+        kind: NEW_SNOW_CHART.kind,
+        yLabel: NEW_SNOW_CHART.yLabel,
+        min: NEW_SNOW_CHART.min,
+        series: NEW_SNOW_CHART.series,
+        lines: [],
+        overlay: NEW_SNOW_CHART.overlay,
+      }),
+    )
+    const path = document.querySelector('path[data-series="forecastAccumIn"]')
+    const ys = [...path.getAttribute('d').matchAll(/,([0-9.]+)/g)].map((match) => match[1])
+    expect(new Set(ys.slice(-2)).size).toBe(1)
+    expect(path.getAttribute('stroke')).toMatch(/^url\(#precip-snow-/)
+    expect(path.getAttribute('stroke')).not.toBe('#ff9f43')
+    const colors = [...document.querySelectorAll('linearGradient stop')].map((stop) => stop.getAttribute('stop-color'))
+    expect(colors).toContain(PRECIP_SNOW_COLORS.cold)
+    expect(colors).toContain(PRECIP_SNOW_COLORS.freezing)
+    expect(colors).toContain(PRECIP_SNOW_COLORS.thaw)
+    expect(colors).toContain(PRECIP_SNOW_COLORS.warm)
+    expect(screen.getAllByText('Forecast accumulated').length).toBeGreaterThan(0)
+    expect(screen.getByText(PRECIP_SNOW_SCALE)).toBeTruthy()
+    expect(document.querySelector('path[data-series="precipSnowCumIn"]')).toBeNull()
   })
 
   it('draws a dashed upper-sensor line and scales the right axis to the larger total', () => {

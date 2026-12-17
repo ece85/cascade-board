@@ -203,7 +203,7 @@ export function TimeChart({ points, kind = 'line', series, lines = [], yLabel, m
     .filter((item) => item.tempKey)
     .map((item, index) => {
       const samples = points
-        .filter((point) => !point.forecast && Number.isFinite(point[item.key]))
+        .filter((point) => Number.isFinite(point[item.key]) && (item.forecastTemps || !point.forecast))
         .map((point) => ({ x: x(point.t), temp: point[item.tempKey] }))
       return {
         key: item.key,
@@ -461,9 +461,16 @@ export function TimeChart({ points, kind = 'line', series, lines = [], yLabel, m
           activeRight
             .filter((item) => item.axis !== 'right')
             .map((item) => (
-              <span key={item.key}>
-                <i style={{ background: item.color }} />
-                {item.label}
+              <span key={item.key} className="legend-static">
+                {item.tempKey ? (
+                  <i className="temp-scale" style={{ background: PRECIP_SNOW_SCALE_CSS }} />
+                ) : (
+                  <i style={{ background: item.color }} />
+                )}
+                <span className="legend-copy">
+                  <span>{item.label}</span>
+                  {item.scale ? <span className="temp-scale-note">{item.scale}</span> : null}
+                </span>
               </span>
             ))}
         {(lines || []).map((item) => (

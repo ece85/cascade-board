@@ -53,6 +53,21 @@ export function forecastAccumSeries(steps, now) {
     }))
 }
 
+// Temperature of the forecast step that covers t, or the next step when t is
+// still before the first hour. Synthetic accumulated-line anchors use this.
+export function forecastTempAt(steps, t) {
+  let covering = null
+  let next = null
+  for (const step of steps || []) {
+    if (step?.t == null || !(step.stepMs > 0)) continue
+    const start = step.t - step.stepMs
+    if (t > start && t <= step.t) covering = step
+    if (step.t > t && (next == null || step.t < next.t)) next = step
+  }
+  const step = covering || next
+  return step?.tempF ?? null
+}
+
 export function applyForecastAccum(points, steps, now) {
   const anchors = forecastAccumSeries(steps, now)
   if (!anchors.length) return (points || []).map((point) => ({ ...point, forecastAccumIn: null }))
@@ -64,7 +79,14 @@ export function applyForecastAccum(points, steps, now) {
   })
   const have = new Set(merged.map((point) => point.t))
   for (const anchor of anchors) {
-    if (!have.has(anchor.t)) merged.push({ t: anchor.t, forecastAccumIn: anchor.forecastAccumIn, forecast: anchor.t > now })
+    if (!have.has(anchor.t)) {
+      merged.push({
+        t: anchor.t,
+        forecastAccumIn: anchor.forecastAccumIn,
+        forecast: anchor.t > now,
+        tempF: forecastTempAt(steps, anchor.t),
+      })
+    }
   }
   merged.sort((a, b) => a.t - b.t)
   return merged

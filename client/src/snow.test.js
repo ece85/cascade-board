@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { accumulateSnow, applyForecastAccum, forecastAccumSeries, FORECAST_WINDOWS, HOUR_MS } from './snow'
+import { accumulateSnow, applyForecastAccum, forecastAccumSeries, forecastTempAt, FORECAST_WINDOWS, HOUR_MS } from './snow'
+import { withForecast } from './format'
 
 function hourlySteps(now, hours, snowAt) {
   const steps = []
@@ -62,5 +63,21 @@ describe('forecast accumulated snow', () => {
       const point = points.find((item) => item.t === now + duration)
       expect(point.forecastAccumIn).toBeCloseTo(accumulateSnow(steps, now, duration).value)
     }
+  })
+
+  it('keeps each forecast hour temperature on the accumulated line, including a warm flat hour', () => {
+    const steps = [
+      { t: now + 3 * HOUR_MS, stepMs: 3 * HOUR_MS, snowIn: 2, tempF: 15, precipIn: 0.2 },
+      { t: now + 6 * HOUR_MS, stepMs: 3 * HOUR_MS, snowIn: 0, tempF: 41, precipIn: 0 },
+    ]
+    expect(forecastTempAt(steps, now)).toBe(15)
+    expect(forecastTempAt(steps, now + 5 * HOUR_MS)).toBe(41)
+    const merged = applyForecastAccum(withForecast([{ t: now - HOUR_MS, tempF: 28, newSnowIn: 0.2 }], steps, now), steps, now)
+    expect(merged.find((point) => point.t === now)).toMatchObject({ forecastAccumIn: 0, tempF: 15 })
+    expect(merged.find((point) => point.t === now + 2 * HOUR_MS).tempF).toBe(15)
+    const warm = merged.find((point) => point.t === now + 5 * HOUR_MS)
+    expect(warm.tempF).toBe(41)
+    expect(warm.forecastAccumIn).toBeCloseTo(2)
+    expect(merged.find((point) => point.t === now + 6 * HOUR_MS).forecastAccumIn).toBeCloseTo(2)
   })
 })
