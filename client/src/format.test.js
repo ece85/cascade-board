@@ -209,6 +209,21 @@ describe('map stat and plot metrics', () => {
     expect(placed[0].displayLat).not.toBe(placed[1].displayLat)
   })
 
+  it('restarts the upper 10:1 total at the left edge and keeps a warm base hour at zero', () => {
+    const hour = 60 * 60 * 1000
+    const points = clipPlot(
+      [
+        { t: 0, precipSnowIn: 4, precipSnowUpperIn: 4, upperTempF: 20 },
+        { t: hour, precipSnowIn: 0, precipSnowUpperIn: 2, upperTempF: 28, tempF: 34 },
+        { t: 2 * hour, precipSnowIn: 1, precipSnowUpperIn: null, upperTempF: null, tempF: 30 },
+      ],
+      hour,
+      2 * hour,
+    )
+    expect(points.map((point) => point.precipSnowCumIn)).toEqual([0, 1])
+    expect(points.map((point) => point.precipSnowUpperCumIn)).toEqual([2, 2])
+  })
+
   it('matches a station search across name and source', () => {
     const station = { name: 'Paradise', state: 'WA', source: 'snotel', county: 'Pierce', operator: 'NRCS' }
     expect(matchesQuery(station, 'paradise snotel')).toBe(true)

@@ -372,14 +372,24 @@ aside {
   border-radius: 999px;
   border: 1px solid var(--line);
 }
+.chart-legend .temp-scale.dashed {
+  border-radius: 0;
+  border: 0;
+  height: 4px;
+  margin-top: 6px;
+  mask-image: repeating-linear-gradient(90deg, #000 0 8px, transparent 8px 12px);
+}
 .chart-legend .legend-copy { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; min-width: 0; }
 .chart-legend .temp-scale-note { font-size: 10px; line-height: 1.25; color: var(--text); }
 .chart-legend .legend-toggle {
   width: auto;
+  max-width: 100%;
   display: inline-flex;
   align-items: center;
   padding: 2px 8px;
   min-height: 28px;
+  white-space: normal;
+  text-align: left;
   background: transparent;
   color: inherit;
 }

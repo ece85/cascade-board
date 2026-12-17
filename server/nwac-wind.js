@@ -56,6 +56,60 @@ export function rankWindDonors(stid, stations) {
     .sort((a, b) => (b.elevationFt || 0) - (a.elevationFt || 0))
 }
 
+// Highest sibling on the same NWAC page that sits strictly above this station.
+export function rankUpperTempDonors(stid, elevationFt, stations) {
+  if (elevationFt == null || elevationFt === '') return []
+  const own = Number(elevationFt)
+  if (!Number.isFinite(own)) return []
+  const mates = new Set(groupMates(stid))
+  return (stations || [])
+    .filter((station) => mates.has(String(station.stid)) && Number(station.elevationFt) > own)
+    .sort((a, b) => Number(b.elevationFt) - Number(a.elevationFt))
+}
+
+export function hasAirTemp(rows) {
+  return (rows || []).some((row) => row?.tempF != null && Number.isFinite(row.tempF))
+}
+
+export function hasPrecip(rows) {
+  return (rows || []).some((row) => row?.precipHourRaw != null && Number.isFinite(row.precipHourRaw))
+}
+
+// Copy the donor's air temperature onto matching timestamps. A gap stays null.
+export function mergeUpperTemp(rows, donorRows) {
+  const byTime = new Map()
+  for (const row of donorRows || []) {
+    if (row?.tempF != null && Number.isFinite(row.tempF)) byTime.set(row.t, row.tempF)
+  }
+  return (rows || []).map((row) => ({
+    ...row,
+    upperTempF: byTime.has(row.t) ? byTime.get(row.t) : null,
+  }))
+}
+
+export async function selectUpperTemp(station, rows, stations, fetchRows) {
+  if (!hasPrecip(rows)) return { rows, upperSnow: null }
+  const donors = rankUpperTempDonors(station?.stid, station?.elevationFt, stations)
+  for (const donor of donors) {
+    let donorRows = []
+    try {
+      donorRows = await fetchRows(donor)
+    } catch {
+      continue
+    }
+    if (!hasAirTemp(donorRows)) continue
+    return {
+      rows: mergeUpperTemp(rows, donorRows),
+      upperSnow: {
+        name: donor.name,
+        elevationFt: donor.elevationFt ?? null,
+        stid: String(donor.stid),
+      },
+    }
+  }
+  return { rows, upperSnow: null }
+}
+
 export function asObservationColumns(obs) {
   if (Array.isArray(obs)) {
     const columns = {}

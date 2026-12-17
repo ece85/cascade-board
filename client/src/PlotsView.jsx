@@ -16,6 +16,31 @@ export const PRECIP_SNOW_LINE = {
   axis: 'right',
 }
 
+export function upperSnowLabel(sensor) {
+  const name = sensor?.name || 'upper station'
+  const elev = Number.isFinite(Number(sensor?.elevationFt)) ? `${Math.round(Number(sensor.elevationFt)).toLocaleString('en-US')} ft` : null
+  return elev ? `Upper sensor (${name}, ${elev})` : `Upper sensor (${name})`
+}
+
+export function snowLinesFor(row) {
+  if (row?.source !== 'nwac') return []
+  const lines = [PRECIP_SNOW_LINE]
+  const hasUpper =
+    row.upperSnow?.name && (row.points || []).some((point) => Object.prototype.hasOwnProperty.call(point, 'precipSnowUpperIn'))
+  if (!hasUpper) return lines
+  lines.push({
+    key: 'precipSnowUpperCumIn',
+    incrementKey: 'precipSnowUpperIn',
+    tempKey: 'upperTempF',
+    color: PRECIP_SNOW_COLORS.freezing,
+    label: upperSnowLabel(row.upperSnow),
+    scale: 'dashed · same temperature colors',
+    axis: 'right',
+    dash: true,
+  })
+  return lines
+}
+
 export const NEW_SNOW_CHART = {
   kind: 'bar',
   yLabel: 'inches',
@@ -129,7 +154,7 @@ function StationPlot({ station, row, forecastRow, avalanche, metrics, range, ope
               yLabel={NEW_SNOW_CHART.yLabel}
               min={NEW_SNOW_CHART.min}
               series={NEW_SNOW_CHART.series}
-              lines={row.source === 'nwac' ? NEW_SNOW_CHART.lines : []}
+              lines={snowLinesFor(row)}
               overlay={NEW_SNOW_CHART.overlay}
             />
           </ChartBlock>

@@ -39,6 +39,7 @@ export async function refreshPlotted(ids, { lookup, load, hours = 168, now = Dat
         state: station.state || null,
         archived: Boolean(station.archived),
         notes: series.notes || [],
+        upperSnow: series.upperSnow || null,
         fetchedAt: series.fetchedAt || now,
         observedAt: summary.observedAt || latestObservation(series.points),
         stale: Boolean(series.stale),

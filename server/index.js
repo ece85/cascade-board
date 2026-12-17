@@ -291,6 +291,7 @@ app.get('/api/series', async (req, res) => {
           state: station.state,
           archived: Boolean(station.archived),
           notes: series.notes || [],
+          upperSnow: series.upperSnow || null,
           fetchedAt: series.fetchedAt,
           observedAt: summarize(series).observedAt,
           stale: Boolean(series.stale),

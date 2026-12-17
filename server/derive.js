@@ -308,6 +308,7 @@ export function buildSeries(rows, { forceBogusDepth = false, precipSnow = false 
     notes,
     points: sorted.map((row, index) => {
       const tempF = round(row.tempF, 1)
+      const upperTempF = Object.prototype.hasOwnProperty.call(row, 'upperTempF') ? round(row.upperTempF, 1) : undefined
       return {
         t: row.t,
         tempF,
@@ -320,6 +321,9 @@ export function buildSeries(rows, { forceBogusDepth = false, precipSnow = false 
         precipHourIn: precip[index] == null ? null : round(precip[index], 3),
         sweIn: round(row.sweIn, 2),
         ...(precipSnow ? { precipSnowIn: snowFromPrecip(tempF, precip[index]) } : {}),
+        ...(upperTempF !== undefined
+          ? { upperTempF, precipSnowUpperIn: precipSnow ? snowFromPrecip(upperTempF, precip[index]) : null }
+          : {}),
       }
     }),
   }
@@ -386,9 +390,12 @@ export function projectWindow(series, startMs, endMs) {
   const precip = cumulativeInWindow(points.map((point) => point.precipHourIn))
   const hasPrecipSnow = points.some((point) => Object.prototype.hasOwnProperty.call(point, 'precipSnowIn'))
   const precipSnow = hasPrecipSnow ? cumulativeCarry(points.map((point) => point.precipSnowIn)) : null
+  const hasUpperSnow = points.some((point) => Object.prototype.hasOwnProperty.call(point, 'precipSnowUpperIn'))
+  const upperSnow = hasUpperSnow ? cumulativeCarry(points.map((point) => point.precipSnowUpperIn)) : null
   return points.map((point, index) => ({
     ...point,
     precipCumIn: precip[index],
     ...(precipSnow ? { precipSnowCumIn: precipSnow[index] } : {}),
+    ...(upperSnow ? { precipSnowUpperCumIn: upperSnow[index] } : {}),
   }))
 }

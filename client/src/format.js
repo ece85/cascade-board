@@ -155,12 +155,15 @@ export function clipPlot(points, t0, t1) {
     .filter((point) => point?.t >= t0 && point.t <= t1)
     .sort((a, b) => a.t - b.t)
   const hasSnow = slice.some((point) => !point.forecast && Object.prototype.hasOwnProperty.call(point, 'precipSnowIn'))
+  const hasUpper = slice.some((point) => !point.forecast && Object.prototype.hasOwnProperty.call(point, 'precipSnowUpperIn'))
   const hasPrecip = slice.some((point) => Object.prototype.hasOwnProperty.call(point, 'precipHourIn'))
   const snow = hasSnow ? carryForward(slice.map((point) => (point.forecast ? null : point.precipSnowIn))) : null
+  const upper = hasUpper ? carryForward(slice.map((point) => (point.forecast ? null : point.precipSnowUpperIn))) : null
   const precip = hasPrecip ? carryForward(slice.map((point) => point.precipHourIn)) : null
   return slice.map((point, index) => {
     const next = { ...point }
     if (!point.forecast && snow) next.precipSnowCumIn = snow[index]
+    if (!point.forecast && upper) next.precipSnowUpperCumIn = upper[index]
     if (precip && (!point.forecast || point.precipHourIn != null)) next.precipCumIn = precip[index]
     return next
   })

@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 import { TimeChart, chartTipText, nearestChartPoint } from './Charts'
 import { chartDomain } from './format'
-import { NEW_SNOW_CHART } from './PlotsView'
+import { NEW_SNOW_CHART, snowLinesFor } from './PlotsView'
 import { PRECIP_SNOW_COLORS } from './snow-color'
 import { pacificWallTime } from './time'
 
@@ -152,6 +152,61 @@ describe('new snow chart', () => {
     expect(colors.at(-1)).toBe(PRECIP_SNOW_COLORS.missing)
     expect(screen.getByText(/32°F dark blue/)).toBeTruthy()
     expect(document.querySelector('path[data-series="forecastAccumIn"]').getAttribute('stroke')).toBe('#ff9f43')
+  })
+
+  it('draws a dashed upper-sensor line and scales the right axis to the larger total', () => {
+    class Observer {
+      observe() {}
+      disconnect() {}
+    }
+    globalThis.ResizeObserver = Observer
+    const row = {
+      source: 'nwac',
+      upperSnow: { name: 'Mt. Hood Meadows - Blue', elevationFt: 6540, stid: '42' },
+      points: [{ precipSnowUpperIn: 2 }],
+    }
+    const lines = snowLinesFor(row)
+    expect(lines.map((item) => item.key)).toEqual(['precipSnowCumIn', 'precipSnowUpperCumIn'])
+    expect(lines[1].dash).toBe(true)
+    expect(lines[1].label).toBe('Upper sensor (Mt. Hood Meadows - Blue, 6,540 ft)')
+    expect(snowLinesFor({ source: 'nwac', points: [{ precipSnowIn: 0 }] })).toHaveLength(1)
+    expect(snowLinesFor({ source: 'snotel', upperSnow: row.upperSnow, points: row.points })).toEqual([])
+    const t0 = Date.parse('2026-12-16T18:00:00Z')
+    const hour = 60 * 60 * 1000
+    const points = [0, 1, 2].map((index) => ({
+      t: t0 + index * hour,
+      tempF: 34,
+      upperTempF: 28,
+      newSnowIn: 0,
+      precipSnowIn: 0,
+      precipSnowCumIn: 1,
+      precipSnowUpperIn: index === 0 ? 4 : 4,
+      precipSnowUpperCumIn: 12,
+    }))
+    render(
+      createElement(TimeChart, {
+        points,
+        now: t0 + hour,
+        kind: NEW_SNOW_CHART.kind,
+        yLabel: NEW_SNOW_CHART.yLabel,
+        min: NEW_SNOW_CHART.min,
+        series: NEW_SNOW_CHART.series,
+        lines,
+        overlay: NEW_SNOW_CHART.overlay,
+      }),
+    )
+    const base = document.querySelector('path[data-series="precipSnowCumIn"]')
+    const upper = document.querySelector('path[data-series="precipSnowUpperCumIn"]')
+    expect(base.getAttribute('stroke')).toMatch(/^url\(#precip-snow-/)
+    expect(base.getAttribute('stroke-dasharray')).toBeNull()
+    expect(upper.getAttribute('stroke')).toMatch(/^url\(#precip-snow-/)
+    expect(upper.getAttribute('stroke')).not.toBe(base.getAttribute('stroke'))
+    expect(upper.getAttribute('stroke-dasharray')).toBe('7 4')
+    expect(document.querySelectorAll('linearGradient').length).toBe(2)
+    const ticks = [...document.querySelectorAll('.tick-overlay')].map((node) => Number(node.textContent))
+    expect(Math.max(...ticks)).toBeGreaterThanOrEqual(12)
+    expect(screen.getByRole('button', { name: /Upper sensor \(Mt\. Hood Meadows - Blue, 6,540 ft\)/ })).toBeTruthy()
+    expect(screen.getByText('dashed · same temperature colors')).toBeTruthy()
   })
 
   it('uses the selected range for the x-axis instead of the longest series', () => {

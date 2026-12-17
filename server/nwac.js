@@ -1,7 +1,7 @@
 import { readJson, writeJson } from './cache.js'
 import { precipHoursFromCumulative, buildSeries, chooseAirTemp, elevationFromVariable, isAirTempName } from './derive.js'
 import { fetchJson, fetchText } from './http.js'
-import { hasWind, mergeDonorWind, rankWindDonors, windColumns, windSample, asObservationColumns } from './nwac-wind.js'
+import { hasWind, mergeDonorWind, rankWindDonors, selectUpperTemp, windColumns, windSample, asObservationColumns } from './nwac-wind.js'
 import { isArchivedName, isFiveMinuteName, num, stampUtc, toF, toInches } from './units.js'
 
 export const TOKEN_TTL = 12 * 60 * 60 * 1000
@@ -177,7 +177,7 @@ export function parseNwacTimeseries(payload, station) {
     const where = chosenTemp.elevationFt != null ? `${Math.round(chosenTemp.elevationFt)} ft` : 'the station elevation'
     tempNote = `Snow from precip uses ${chosenTemp.name} (${where}), the air-temperature sensor nearest the precip gauge.`
   }
-  return { rows, tempNote }
+  return { rows, tempNote, hasPrecip: Boolean(hourKey || cumKey) }
 }
 
 async function fetchTimeseriesPayload(stid) {
@@ -226,9 +226,28 @@ export async function fetchNwacSeries(station) {
       }
     }
   }
+  let upperSnow = null
+  if (parsed.hasPrecip) {
+    let catalog = []
+    try {
+      catalog = await getNwacStations()
+    } catch {
+      catalog = []
+    }
+    const upper = await selectUpperTemp(station, rows, catalog, async (donor) => {
+      const donorPayload = await fetchTimeseriesPayload(donor.stid)
+      return parseNwacTimeseries(donorPayload, donor).rows
+    })
+    rows = upper.rows
+    upperSnow = upper.upperSnow
+  }
   // Blewett Pass (stid 48) depth is a known bad sensor that sits near 125–200 in.
   const built = buildSeries(rows, { forceBogusDepth: station.stid === '48', precipSnow: true })
   if (windNote) built.notes.unshift(windNote)
+  if (upperSnow) {
+    const elev = upperSnow.elevationFt != null ? ` (${Math.round(upperSnow.elevationFt)} ft)` : ''
+    built.notes.push(`The dashed 10:1 snow line uses air temperature from ${upperSnow.name}${elev}.`)
+  }
   if (parsed.tempNote) built.notes.push(parsed.tempNote)
-  return { ...station, ...built, fetchedAt: Date.now() }
+  return { ...station, ...built, upperSnow, fetchedAt: Date.now() }
 }

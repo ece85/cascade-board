@@ -199,14 +199,20 @@ export function TimeChart({ points, kind = 'line', series, lines = [], yLabel, m
     }
     return path
   }
-  const tempLine = activeRight.find((item) => item.tempKey)
-  const tempStops = tempLine
-    ? precipSnowGradientStops(
-        points
-          .filter((point) => !point.forecast && Number.isFinite(point[tempLine.key]))
-          .map((point) => ({ x: x(point.t), temp: point[tempLine.tempKey] })),
-      )
-    : []
+  const tempGradients = activeRight
+    .filter((item) => item.tempKey)
+    .map((item, index) => {
+      const samples = points
+        .filter((point) => !point.forecast && Number.isFinite(point[item.key]))
+        .map((point) => ({ x: x(point.t), temp: point[item.tempKey] }))
+      return {
+        key: item.key,
+        id: `${gradientId}-${index}`,
+        stops: precipSnowGradientStops(samples),
+        x1: samples[0]?.x ?? 0,
+        x2: samples.at(-1)?.x ?? 1,
+      }
+    })
   const hasForecast = points.some((point) => point.forecast)
   const spanHours = (t1 - t0) / 3600000
   const tickRange = range || (spanHours > 72 ? '7d' : spanHours > 30 ? '3d' : '24h')
@@ -253,12 +259,14 @@ export function TimeChart({ points, kind = 'line', series, lines = [], yLabel, m
         onPointerMove={showTip}
         onPointerLeave={() => setTip(null)}
       >
-        {tempStops.length > 1 && (
-          <linearGradient id={gradientId} gradientUnits="userSpaceOnUse" x1={x(points.find((point) => !point.forecast && Number.isFinite(point[tempLine.key]))?.t || t0)} x2={x(points.filter((point) => !point.forecast && Number.isFinite(point[tempLine.key])).at(-1)?.t || t1)} y1="0" y2="0">
-            {tempStops.map((stop) => (
-              <stop key={`${stop.offset}-${stop.color}`} offset={stop.offset} stopColor={stop.color} />
-            ))}
-          </linearGradient>
+        {tempGradients.map((gradient) =>
+          gradient.stops.length > 1 ? (
+            <linearGradient key={gradient.id} id={gradient.id} gradientUnits="userSpaceOnUse" x1={gradient.x1} x2={gradient.x2} y1="0" y2="0">
+              {gradient.stops.map((stop) => (
+                <stop key={`${gradient.id}-${stop.offset}-${stop.color}`} offset={stop.offset} stopColor={stop.color} />
+              ))}
+            </linearGradient>
+          ) : null,
         )}
         {nights.map((band) => (
           <rect
@@ -331,16 +339,33 @@ export function TimeChart({ points, kind = 'line', series, lines = [], yLabel, m
           activeRight.map((item) => {
             const d = pathOn(item.key, yRight)
             if (!d) return null
+            const gradient = tempGradients.find((entry) => entry.key === item.key)
+            const stroke =
+              item.tempKey && gradient && gradient.stops.length > 1
+                ? `url(#${gradient.id})`
+                : item.tempKey
+                  ? precipSnowTempColor(points.find((point) => Number.isFinite(point[item.key]))?.[item.tempKey])
+                  : item.color
+            const dash = item.dash ? '7 4' : undefined
             return (
               <g key={item.key}>
-                <path d={d} fill="none" stroke="#1c140c" strokeWidth="4.4" strokeLinejoin="round" strokeLinecap="round" />
                 <path
                   d={d}
                   fill="none"
-                  stroke={item.tempKey && tempStops.length > 1 ? `url(#${gradientId})` : item.tempKey ? precipSnowTempColor(points.find((point) => Number.isFinite(point[item.key]))?.[item.tempKey]) : item.color}
-                  strokeWidth="2.2"
+                  stroke="#1c140c"
+                  strokeWidth={item.dash ? 3.4 : 4.4}
                   strokeLinejoin="round"
-                  strokeLinecap="round"
+                  strokeLinecap={item.dash ? 'butt' : 'round'}
+                  strokeDasharray={dash}
+                />
+                <path
+                  d={d}
+                  fill="none"
+                  stroke={stroke}
+                  strokeWidth={item.dash ? 2.4 : 2.2}
+                  strokeLinejoin="round"
+                  strokeLinecap={item.dash ? 'butt' : 'round'}
+                  strokeDasharray={dash}
                   data-series={item.key}
                 />
               </g>
@@ -449,7 +474,11 @@ export function TimeChart({ points, kind = 'line', series, lines = [], yLabel, m
             aria-pressed={!hiddenLines.has(item.key)}
             onClick={() => toggleLine(item.key)}
           >
-            {item.tempKey ? <i className="temp-scale" style={{ background: PRECIP_SNOW_SCALE_CSS }} /> : <i style={{ background: item.color }} />}
+            {item.tempKey ? (
+              <i className={item.dash ? 'temp-scale dashed' : 'temp-scale'} style={{ background: PRECIP_SNOW_SCALE_CSS }} />
+            ) : (
+              <i style={{ background: item.color }} />
+            )}
             <span className="legend-copy">
               <span>{item.label}</span>
               {item.scale ? <span className="temp-scale-note">{item.scale}</span> : null}
