@@ -83,11 +83,16 @@ async function fetchFromBase(base, cycle, hour, fetchIndex, fetchRange) {
   return Buffer.concat(parts)
 }
 
+export function gfsMirrorLabel(base) {
+  return String(base).includes('storage.googleapis.com') ? 'Google Cloud' : 'AWS Open Data'
+}
+
 export async function fetchGfsMirrorHour(cycle, hour, fetchIndex = fetchText, fetchRange = readRange) {
   let last = null
   for (const base of MIRROR_BASES) {
     try {
-      return await fetchFromBase(base, cycle, hour, fetchIndex, fetchRange)
+      const buffer = await fetchFromBase(base, cycle, hour, fetchIndex, fetchRange)
+      return { buffer, sourceLabel: gfsMirrorLabel(base) }
     } catch (error) {
       last = error
       if (!isMissing(error) && !isGfsServerError(error)) throw error

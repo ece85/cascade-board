@@ -25,7 +25,32 @@ const FIELDS = {
   aifs: ['2t', '10u', '10v', 'tp', 'sf'],
 }
 
-let tail = Promise.resolve()
+// The first answer wins, and later files stay on that mirror. Two models
+// share a couple of in-flight files so a slow Euro run cannot park AI
+// behind it, and a free-tier instance is not decoding a pile of grids at once.
+let preferredMirror = null
+let ecmwfSlots = 2
+const ecmwfWaiters = []
+
+function acquireEcmwfSlot() {
+  if (ecmwfSlots > 0) {
+    ecmwfSlots -= 1
+    return Promise.resolve()
+  }
+  return new Promise((resolve) => ecmwfWaiters.push(resolve))
+}
+
+function releaseEcmwfSlot() {
+  const next = ecmwfWaiters.shift()
+  if (next) next()
+  else ecmwfSlots += 1
+}
+
+export function ecmwfPublishDue(kind, count) {
+  const first = kind === 'aifs' ? 4 : 8
+  if (count < first) return false
+  return count === first || (count - first) % 8 === 0
+}
 
 export function ecmwfKind(modelId) {
   return String(modelId).includes('aifs') ? 'aifs' : 'ifs'
@@ -157,27 +182,85 @@ function yieldEventLoop() {
   return new Promise((resolve) => setImmediate(resolve))
 }
 
-export async function readEcmwfPath(path, { range, fetchImpl = fetch, timeout = 25000 } = {}) {
+function mirrorOrder() {
+  if (!preferredMirror) return ECMWF_MIRRORS
+  return [preferredMirror, ...ECMWF_MIRRORS.filter((base) => base !== preferredMirror)]
+}
+
+async function readFromMirror(base, path, { range, fetchImpl, timeout, signal }) {
+  const url = `${base}/${path}`
+  const headers = { 'User-Agent': USER_AGENT, Accept: range ? 'application/octet-stream' : 'application/json' }
+  if (range) headers.Range = `bytes=${range.offset}-${range.offset + range.length - 1}`
+  const response = await fetchImpl(url, { headers, signal: signal || AbortSignal.timeout(timeout) })
+  if (range ? response.status !== 206 : !response.ok) {
+    void response.body?.cancel?.()
+    const error = new Error(`HTTP ${response.status} for ${url}`)
+    error.status = response.status === 200 && range ? 502 : response.status
+    throw error
+  }
+  if (range) return Buffer.from(await response.arrayBuffer())
+  return response.text()
+}
+
+async function readSequential(path, options) {
   let last = null
-  for (const base of ECMWF_MIRRORS) {
-    const url = `${base}/${path}`
+  for (const base of mirrorOrder()) {
     try {
-      const headers = { 'User-Agent': USER_AGENT, Accept: range ? 'application/octet-stream' : 'application/json' }
-      if (range) headers.Range = `bytes=${range.offset}-${range.offset + range.length - 1}`
-      const response = await fetchImpl(url, { headers, signal: AbortSignal.timeout(timeout) })
-      if (range ? response.status !== 206 : !response.ok) {
-        await response.body?.cancel?.()
-        const error = new Error(`HTTP ${response.status} for ${url}`)
-        error.status = response.status === 200 ? 502 : response.status
-        throw error
-      }
-      if (range) return Buffer.from(await response.arrayBuffer())
-      return await response.text()
+      const body = await readFromMirror(base, path, options)
+      preferredMirror = base
+      return body
     } catch (error) {
       last = error
+      if (preferredMirror === base) preferredMirror = null
     }
   }
   throw last || new Error(`ECMWF Open Data failed for ${path}`)
+}
+
+// Production fetches race the mirrors and keep the first one that answers,
+// so a slow data.ecmwf.int does not add a second to every file when Google
+// Cloud already has the object. Tests pass fetchImpl and stay in order.
+function readRaced(path, options) {
+  if (preferredMirror) return readSequential(path, options)
+  const bases = ECMWF_MIRRORS
+  return new Promise((resolve, reject) => {
+    let pending = bases.length
+    let last = null
+    let settled = false
+    const controllers = bases.map(() => new AbortController())
+    bases.forEach((base, index) => {
+      readFromMirror(base, path, { ...options, signal: controllers[index].signal })
+        .then((body) => {
+          if (settled) return
+          settled = true
+          preferredMirror = base
+          controllers.forEach((controller, other) => {
+            if (other !== index) controller.abort()
+          })
+          if (!options.announced) {
+            options.announced = true
+            console.log(`ECMWF Open Data using ${base}`)
+          }
+          resolve(body)
+        })
+        .catch((error) => {
+          last = error
+          pending -= 1
+          if (!settled && pending === 0) reject(last || new Error(`ECMWF Open Data failed for ${path}`))
+        })
+    })
+  })
+}
+
+export async function readEcmwfPath(path, options = {}) {
+  const settings = { fetchImpl: options.fetchImpl || fetch, timeout: options.timeout || 12000, range: options.range }
+  if (options.fetchImpl) return readSequential(path, settings)
+  await acquireEcmwfSlot()
+  try {
+    return await readRaced(path, settings)
+  } finally {
+    releaseEcmwfSlot()
+  }
 }
 
 function sampleMessage(buffer, stations) {
@@ -247,7 +330,24 @@ async function fetchEcmwfOpenNow(modelId, stations, options = {}) {
         sf: values.sf[index],
       })
     })
+    const count = samples[0].length
+    if (count === 1 || count % 8 === 0) console.log(`ECMWF Open Data ${kind} ${cycle.ymd} ${cycle.hh}z ${count}/${hours.length} steps`)
+    if (options.onPartial && ecmwfPublishDue(kind, count)) {
+      try {
+        options.onPartial(ecmwfPayload(kind, list, samples, cycle, { partial: true }))
+      } catch (error) {
+        console.warn(`ECMWF ${kind} partial publish failed: ${error.message}`)
+      }
+    }
   }
+  const payload = ecmwfPayload(kind, list, samples, cycle, { partial: false })
+  if (!samples[0].length || payload.valued < Math.ceil(list.length / 2)) {
+    throw new Error(`ECMWF Open Data returned values for ${payload.valued} of ${list.length} stations`)
+  }
+  return payload
+}
+
+function ecmwfPayload(kind, list, samples, cycle, { partial }) {
   const byId = {}
   let usedSf = false
   let usedTemp = false
@@ -259,14 +359,13 @@ async function fetchEcmwfOpenNow(modelId, stations, options = {}) {
     byId[station.id] = built.steps
     if (built.steps.some((step) => step.tempF != null || step.snowIn != null || step.precipIn != null)) valued += 1
   })
-  if (!samples[0].length || valued < Math.ceil(list.length / 2)) {
-    throw new Error(`ECMWF Open Data returned values for ${valued} of ${list.length} stations`)
-  }
   const stream = kind === 'aifs' ? 'aifs-single/0p25/oper' : 'ifs/0p25/oper'
   return {
     runTime: cycle.runTime,
-    hoursReceived: samples[0].length,
+    hoursReceived: samples[0]?.length || 0,
     stations: byId,
+    valued,
+    partial,
     sourceLabel: ECMWF_SOURCE_LABEL,
     snowNote: ecmwfSnowNote(usedSf, usedTemp),
     source: `ECMWF Open Data ${stream} GRIB2 from data.ecmwf.int, then AWS ecmwf-forecasts, then Google Cloud ecmwf-open-data`,
@@ -274,13 +373,7 @@ async function fetchEcmwfOpenNow(modelId, stations, options = {}) {
 }
 
 export function fetchEcmwfOpen(modelId, stations, options = {}) {
-  const run = () => fetchEcmwfOpenNow(modelId, stations, options)
-  const job = tail.then(run, run)
-  tail = job.then(
-    () => {},
-    () => {},
-  )
-  return job
+  return fetchEcmwfOpenNow(modelId, stations, options)
 }
 
 // Open-Meteo first. A 429, 5xx, or timeout from that attempt (the Open-Meteo

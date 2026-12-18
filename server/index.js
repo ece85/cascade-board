@@ -6,7 +6,7 @@ import { listSeries, readJson, seriesFile } from './cache.js'
 import { projectWindow, summarize } from './derive.js'
 import { bustAvalanche, avalanchePayload, startAvalanche } from './avalanche.js'
 import { cleanErrorMessage } from './forecast-keep.js'
-import { bustForecast, forecastPayload, requestEcmwf, startForecast } from './forecast.js'
+import { bustForecast, forecastHealth, forecastPayload, requestEcmwf, startForecast } from './forecast.js'
 import { getNwacStations } from './nwac.js'
 import { refreshPlotted } from './refresh.js'
 import { loadSeries } from './series.js'
@@ -248,6 +248,10 @@ app.post('/api/refresh', express.json({ limit: '8kb' }), async (req, res) => {
 
 app.get('/api/avalanche', (_req, res) => {
   res.json(avalanchePayload())
+})
+
+app.get('/api/forecast/health', (_req, res) => {
+  res.json({ asOf: Date.now(), models: forecastHealth() })
 })
 
 app.get('/api/forecast', (req, res) => {

@@ -93,7 +93,11 @@ export default function App() {
         const response = await fetch(`/api/forecast?model=${encodeURIComponent(state.model)}`)
         const data = await response.json()
         if (!stop && data.model === state.model) setForecast(data)
-        const waiting = data.status === 'loading' || data.status === 'empty' || (data.status === 'error' && !data.runTime)
+        const waiting =
+          data.status === 'loading' ||
+          data.status === 'empty' ||
+          data.partial ||
+          (data.status === 'error' && !data.runTime)
         timer = setTimeout(tick, waiting ? 4000 : 5 * 60 * 1000)
       } catch {
         timer = setTimeout(tick, 8000)
@@ -159,7 +163,7 @@ export default function App() {
       stop = true
       controller.abort()
     }
-  }, [selectedKey, forecast?.runTime, forecast?.model, state.selected, state.model])
+  }, [selectedKey, forecast?.runTime, forecast?.hoursReceived, forecast?.model, state.selected, state.model])
 
   useEffect(() => {
     let stop = false
@@ -286,6 +290,9 @@ export default function App() {
     }
   }
 
+  const forecastLoading =
+    forecast?.status !== 'error' && !(forecast?.model === state.model && forecast?.runTime && !forecast?.partial)
+
   return (
     <div className={compact ? 'app is-compact' : 'app'} data-compact={compact ? 'true' : 'false'}>
       <header className="top">
@@ -334,6 +341,11 @@ export default function App() {
       {forecast?.error && (forecast.status === 'error' || forecast.status === 'stale') && (
         <p className="banner">{forecast.modelLabel || 'Forecast'}: {forecast.error}</p>
       )}
+      {forecastLoading && (
+        <p className="banner" data-testid="forecast-loading">
+          Loading forecast…
+        </p>
+      )}
       {refreshError && (
         <p className="banner" role="alert" data-testid="refresh-error">
           {refreshError}
@@ -375,6 +387,7 @@ export default function App() {
             selected={state.selected}
             seriesById={seriesById}
             forecastById={forecastById}
+            forecastLoading={forecastLoading}
             avalanche={avalanche}
             open={state.open}
             metrics={state.metrics}

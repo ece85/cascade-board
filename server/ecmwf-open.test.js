@@ -7,8 +7,10 @@ import {
   accumToStep,
   ecmwfFieldRange,
   ecmwfLeadHours,
+  ecmwfPublishDue,
   ecmwfObject,
   ecmwfSnowNote,
+  fetchEcmwfOpen,
   fetchWithEcmwfFallback,
   parseEcmwfIndex,
   readEcmwfPath,
@@ -159,6 +161,49 @@ test('a 429 from data.ecmwf.int uses the AWS mirror', async () => {
   assert.match(urls[0], /^https:\/\/data\.ecmwf\.int/)
   assert.match(urls[1], /^https:\/\/ecmwf-forecasts\.s3\.eu-central-1\.amazonaws\.com/)
   assert.equal(urls.length, 2)
+})
+
+test('a 503 from AWS falls through to the Google Cloud ECMWF bucket', async () => {
+  const urls = []
+  const text = await readEcmwfPath('20261218/00z/ifs/0p25/oper/file.index', {
+    fetchImpl: async (url) => {
+      urls.push(url)
+      if (!url.includes('storage.googleapis.com')) {
+        throw Object.assign(new Error(`HTTP 503 for ${url}`), { status: 503 })
+      }
+      return new Response('{"param":"2t"}\n', { status: 200 })
+    },
+  })
+  assert.match(text, /2t/)
+  assert.equal(urls.length, 3)
+  assert.match(urls[2], /storage\.googleapis\.com\/ecmwf-open-data/)
+})
+
+test('IFS publishes after 24 hours of steps and AI does not wait for that download', async () => {
+  assert.equal(ecmwfPublishDue('ifs', 7), false)
+  assert.equal(ecmwfPublishDue('ifs', 8), true)
+  assert.equal(ecmwfPublishDue('aifs', 4), true)
+  const started = []
+  let release
+  const hold = new Promise((resolve) => {
+    release = resolve
+  })
+  const fetchImpl = async (url) => {
+    started.push(url)
+    if (url.includes('aifs-single')) await hold
+    if (url.endsWith('.index')) return new Response('{"param":"2t","levtype":"sfc","_offset":0,"_length":4}\n', { status: 200 })
+    throw Object.assign(new Error('HTTP 404'), { status: 404 })
+  }
+  const stations = [{ id: 'nwac:43', lat: 45.33, lon: -121.67 }]
+  const cycle = { ymd: '20261218', hh: '00', runTime: Date.parse('2026-12-18T00:00:00Z') }
+  const ai = fetchEcmwfOpen('ecmwf_aifs025_single', stations, { cycle, fetchImpl }).catch((error) => error)
+  const euro = fetchEcmwfOpen('ecmwf_ifs025', stations, { cycle, fetchImpl }).catch((error) => error)
+  await new Promise((resolve) => setTimeout(resolve, 30))
+  assert.ok(started.some((url) => url.includes('/ifs/0p25/')))
+  assert.ok(started.some((url) => url.includes('aifs-single')))
+  release()
+  const settled = await Promise.all([ai, euro])
+  assert.ok(settled.every((error) => error instanceof Error))
 })
 
 test('ECMWF models refresh on the 6-hour cycle and via=ecmwf is a non-blocking route', () => {

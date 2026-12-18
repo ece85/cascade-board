@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
 
@@ -131,6 +131,87 @@ describe('mobile view switch', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
     expect(await screen.findByRole('alert')).toBeTruthy()
     expect(screen.getByTestId('refresh-error').textContent).toContain('Could not refresh Mt. Hood Meadows - Blue')
+  })
+
+  it('polls a cold start until the forecast is ready and then shows it', async () => {
+    installMedia(false)
+    const seen = new Map()
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url) => {
+        const href = String(url)
+        if (href.includes('/api/stations')) {
+          return jsonResponse({
+            stations: [{ id: 'nwac:43', name: 'Mt. Hood Meadows Base', source: 'nwac', lat: 45.33, lon: -121.67 }],
+          })
+        }
+        if (href.includes('/api/summary')) return jsonResponse({ nwac: { done: 1, total: 1 }, snotel: { done: 0, total: 0 } })
+        if (href.includes('/api/series')) return jsonResponse({ stations: [] })
+        if (href.includes('/api/avalanche')) return jsonResponse({ status: 'ready', zones: [] })
+        if (href.includes('/api/forecast')) {
+          const euro = href.includes('ecmwf_ifs025')
+          const key = euro ? 'euro' : 'gfs'
+          seen.set(key, (seen.get(key) || 0) + 1)
+          if (seen.get(key) === 1) {
+            return jsonResponse({
+              status: euro ? 'loading' : 'empty',
+              model: euro ? 'ecmwf_ifs025' : 'gfs_pgrb2_0p25',
+              modelLabel: euro ? 'ECMWF IFS 0.25°' : 'GFS 0.25°',
+              stations: [],
+              series: [],
+              models: [
+                { id: 'gfs_pgrb2_0p25', status: euro ? 'ready' : 'empty', sourceLabel: 'NOAA NOMADS' },
+                { id: 'ecmwf_ifs025', status: 'loading' },
+                { id: 'ecmwf_aifs025_single', status: 'loading' },
+                { id: 'graphcast025', status: 'ready', sourceLabel: 'NOAA NOMADS' },
+              ],
+            })
+          }
+          return jsonResponse({
+            status: 'ready',
+            model: href.includes('ecmwf_ifs025') ? 'ecmwf_ifs025' : 'gfs_pgrb2_0p25',
+            modelLabel: href.includes('ecmwf_ifs025') ? 'ECMWF IFS 0.25°' : 'GFS 0.25°',
+            runTime: Date.parse('2026-12-18T12:00:00Z'),
+            sourceLabel: href.includes('ecmwf_ifs025') ? 'ECMWF Open Data' : 'NOAA NOMADS',
+            stations: [{ id: 'nwac:43', snow24: 4.2, snow48: 8, snow7d: 12, snow10d: 14 }],
+            series: [{ id: 'nwac:43', points: [] }],
+            models: [
+              { id: 'gfs_pgrb2_0p25', status: 'ready', sourceLabel: 'NOAA NOMADS', runTime: Date.parse('2026-12-18T12:00:00Z') },
+              { id: 'ecmwf_ifs025', status: href.includes('ecmwf_ifs025') ? 'ready' : 'loading', sourceLabel: 'ECMWF Open Data' },
+              { id: 'ecmwf_aifs025_single', status: 'loading' },
+              { id: 'graphcast025', status: 'ready', sourceLabel: 'NOAA NOMADS' },
+            ],
+          })
+        }
+        return jsonResponse({})
+      }),
+    )
+    vi.useFakeTimers()
+    try {
+      render(<App />)
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      expect(screen.getByTestId('forecast-loading')).toBeTruthy()
+      expect(screen.getAllByText('Loading forecast…').length).toBeGreaterThan(0)
+      expect(screen.getByRole('button', { name: 'GFS 0.25° loading' })).toBeTruthy()
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(4000)
+      })
+      expect(screen.queryByTestId('forecast-loading')).toBeNull()
+      expect(screen.getByText(/NOAA NOMADS/)).toBeTruthy()
+      fireEvent.click(screen.getByRole('button', { name: 'ECMWF IFS 0.25° loading' }))
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      expect(screen.getByTestId('forecast-loading')).toBeTruthy()
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(4000)
+      })
+      expect(screen.getByText(/ECMWF Open Data/)).toBeTruthy()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('keeps the phone bar off a desktop window', () => {

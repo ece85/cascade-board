@@ -189,7 +189,10 @@ async function fetchHourBuffer(cycle, hour, mirror) {
     }
   }
   try {
-    return await fetchGfsMirrorHour(cycle, hour)
+    const fetched = await fetchGfsMirrorHour(cycle, hour)
+    if (!fetched) return null
+    mirror.sourceLabel = fetched.sourceLabel
+    return fetched.buffer
   } catch (error) {
     if (error.status === 404) return null
     throw error
@@ -299,6 +302,7 @@ export function describeForecast(source, ids = [], now = Date.now(), meta = null
     fieldNote: source?.fieldNote || meta?.fieldNote || null,
     horizonHours: meta?.horizonHours || HORIZON_HOURS,
     hoursReceived: source?.hoursReceived ?? null,
+    partial: Boolean(source?.partial),
     stations,
     ...(wanted.size ? { series } : {}),
   }
@@ -426,6 +430,8 @@ async function ingest(cycle, stations) {
   )
   return {
     model: MODEL_ID,
+    source: mirror.sourceLabel ? `GFS 0.25° via ${mirror.sourceLabel}` : 'NOAA NOMADS gfs.tCCz.pgrb2.0p25',
+    sourceLabel: mirror.sourceLabel || 'NOAA NOMADS',
     runTime: cycle.runTime,
     fetchedAt: Date.now(),
     status: 'ready',
@@ -472,6 +478,7 @@ async function ingestGfs(stations) {
       model: MODEL_ID,
       modelLabel: MODEL_LABEL,
       source: 'Open-Meteo gfs_global after NOMADS, AWS Open Data, and Google Cloud failed',
+      sourceLabel: 'Open-Meteo',
       snowRatio: null,
       snowNote: GFS_OPEN_METEO_NOTE,
       runTime: fetched.runTime,
@@ -507,11 +514,18 @@ async function ingestEcmwfModel(meta, stations, { force = false } = {}) {
     fetchEcmwf: () =>
       fetchEcmwfOpen(meta.id, stations, {
         previousRunTime: previous?.sourceLabel === ECMWF_SOURCE_LABEL ? previous.runTime : null,
+        onPartial: (partial) => {
+          records[meta.id] = ecmwfRecord(meta, partial)
+        },
       }),
   })
   if (fetched.unchanged && hasForecastData(previous)) {
     return { ...previous, status: 'ready', stale: false, error: null }
   }
+  return ecmwfRecord(meta, fetched)
+}
+
+function ecmwfRecord(meta, fetched) {
   const sourceLabel = fetched.sourceLabel || 'Open-Meteo'
   return {
     model: meta.id,
@@ -525,6 +539,7 @@ async function ingestEcmwfModel(meta, stations, { force = false } = {}) {
     status: 'ready',
     stale: false,
     error: null,
+    partial: Boolean(fetched.partial),
     hoursReceived: fetched.hoursReceived,
     stations: fetched.stations,
   }
@@ -574,12 +589,55 @@ async function stationsForForecast() {
   return list
 }
 
+function markLoading(id) {
+  const current = records[id] || emptyRecord()
+  if (hasForecastData(current) && current.status !== 'error') return
+  records[id] = { ...current, status: 'loading', error: null, stations: current.stations || {} }
+}
+
+export function forecastHealth() {
+  return Object.values(MODELS).map((model) => {
+    const record = records[model.id] || emptyRecord()
+    return {
+      id: model.id,
+      label: model.label,
+      status: record.status || 'empty',
+      sourceLabel: record.sourceLabel || null,
+      runTime: record.runTime ?? null,
+      fetchedAt: record.fetchedAt ?? null,
+      error: record.error || null,
+      hoursReceived: record.hoursReceived ?? null,
+      partial: Boolean(record.partial),
+    }
+  })
+}
+
+// Starts every model without awaiting the previous one. A slow Euro GRIB
+// download cannot keep AI, GFS, or Google out of `loading`.
+export async function coordinateWarmStart(ids, runOne) {
+  await Promise.all(
+    ids.map(async (id) => {
+      try {
+        await runOne(id)
+      } catch (error) {
+        console.warn(`Forecast warm start ${id} failed: ${cleanErrorMessage(error)}`)
+      }
+    }),
+  )
+}
+
+export function noteForecastResult(id, record) {
+  if (!MODELS[id]) return
+  records[id] = record
+}
+
 async function refreshModel(id) {
   if (running[id]) return
   running[id] = true
   const meta = MODELS[id]
   const force = Boolean(preferEcmwf[id])
   preferEcmwf[id] = false
+  markLoading(id)
   try {
     const stations = await stationsForForecast()
     const next =
@@ -588,6 +646,9 @@ async function refreshModel(id) {
         : id === AIGFS_MODEL_ID
           ? await ingestAigfs(stations)
           : await ingestEcmwfModel(meta, stations, { force })
+    if (next.status === 'ready' && !next.sourceLabel) {
+      next.sourceLabel = id === MODEL_ID || id === AIGFS_MODEL_ID ? 'NOAA NOMADS' : ECMWF_SOURCE_LABEL
+    }
     records[id] = next
     writeJson(meta.cache, next)
     attempts[id] = 0
@@ -624,7 +685,9 @@ export function requestEcmwf(requested = '') {
 
 export function startForecast(loadStations) {
   stationLoader = loadStations
-  for (const id of Object.keys(MODELS)) void refreshModel(id)
+  const ids = Object.keys(MODELS)
+  for (const id of ids) markLoading(id)
+  void coordinateWarmStart(ids, (id) => refreshModel(id))
 }
 
 export function bustForecast() {

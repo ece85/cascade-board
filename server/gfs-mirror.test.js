@@ -53,7 +53,7 @@ test('5xx, 429, and timeouts send GFS to the next endpoint', () => {
 test('a 503 from AWS falls through to the Google Cloud GFS bucket', async () => {
   const cycle = { ymd: '20261211', hh: '06' }
   const calls = []
-  const buffer = await fetchGfsMirrorHour(
+  const fetched = await fetchGfsMirrorHour(
     cycle,
     3,
     async (url) => {
@@ -67,7 +67,8 @@ test('a 503 from AWS falls through to the Google Cloud GFS bucket', async () => 
     },
     async () => Buffer.from('GRIB fake'),
   )
-  assert.equal(buffer.slice(0, 4).toString('ascii'), 'GRIB')
+  assert.equal(fetched.buffer.slice(0, 4).toString('ascii'), 'GRIB')
+  assert.equal(fetched.sourceLabel, 'Google Cloud')
   assert.match(calls[0], /noaa-gfs-bdp-pds\.s3\.amazonaws\.com/)
   assert.match(calls[1], /storage\.googleapis\.com\/global-forecast-system/)
 })

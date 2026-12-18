@@ -7,7 +7,13 @@ export default function ModelBar({ model, models, onModel, status }) {
         {FORECAST_MODELS.map((item) => {
           const info = (models || []).find((row) => row.id === item.id)
           const hint =
-            info?.status === 'error' ? ' unavailable' : info?.stale ? ' stale' : info?.status === 'loading' ? ' loading' : ''
+            info?.status === 'error'
+              ? ' unavailable'
+              : info?.stale
+                ? ' stale'
+                : info?.status === 'loading' || info?.status === 'empty'
+                  ? ' loading'
+                  : ''
           return (
             <button
               key={item.id}

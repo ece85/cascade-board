@@ -68,7 +68,7 @@ function ChartBlock({ title, children }) {
   )
 }
 
-function StationPlot({ station, row, forecastRow, avalanche, metrics, range, open, onToggleOpen, onRemove }) {
+function StationPlot({ station, row, forecastRow, forecastLoading, avalanche, metrics, range, open, onToggleOpen, onRemove }) {
   const id = row?.id || station?.id
   const name = row?.name || station?.name || 'Loading station…'
   const place = station || row
@@ -106,6 +106,7 @@ function StationPlot({ station, row, forecastRow, avalanche, metrics, range, ope
               snow24={totals?.snow24}
               observedAt={row?.observedAt || row?.points?.at(-1)?.t}
             />
+            {forecastLoading && !totals ? <span className="note">Loading forecast…</span> : null}
             {outlook.text ? (
               <span className={`ski-outlook ski-outlook-${outlook.kind}`} data-testid="ski-outlook">
                 <span>{outlook.text}</span>
@@ -262,6 +263,7 @@ export default function PlotsView({
   selected,
   seriesById,
   forecastById,
+  forecastLoading,
   avalanche,
   open = [],
   metrics,
@@ -338,6 +340,7 @@ export default function PlotsView({
             station={byId.get(id)}
             row={seriesById[id]}
             forecastRow={forecastById?.[id]}
+            forecastLoading={forecastLoading}
             avalanche={avalanche}
             metrics={metrics}
             range={rangeMeta}
