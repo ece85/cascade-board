@@ -72,3 +72,55 @@ test('a 503 from AWS falls through to the Google Cloud GFS bucket', async () => 
   assert.match(calls[0], /noaa-gfs-bdp-pds\.s3\.amazonaws\.com/)
   assert.match(calls[1], /storage\.googleapis\.com\/global-forecast-system/)
 })
+
+test('429, timeout, empty index, and corrupt GRIB fall through to the Google Cloud GFS bucket', async () => {
+  const cycle = { ymd: '20261211', hh: '06' }
+  const failures = [
+    Object.assign(new Error('HTTP 429'), { status: 429 }),
+    new Error('The operation was aborted due to timeout'),
+    null,
+  ]
+  for (const failure of failures) {
+    const calls = []
+    const fetched = await fetchGfsMirrorHour(
+      cycle,
+      3,
+      async (url) => {
+        calls.push(url)
+        if (url.includes('amazonaws.com')) {
+          if (failure) throw failure
+          return ''
+        }
+        return IDX
+      },
+      async (url) => (url.includes('amazonaws.com') ? Buffer.from('nope') : Buffer.from('GRIB')),
+    )
+    assert.equal(fetched.sourceLabel, 'Google Cloud')
+    assert.equal(fetched.buffer.slice(0, 4).toString('ascii'), 'GRIB')
+    assert.ok(calls.some((url) => url.includes('storage.googleapis.com/global-forecast-system')))
+  }
+
+  const corrupt = await fetchGfsMirrorHour(
+    cycle,
+    3,
+    async (url) => {
+      if (url.includes('amazonaws.com')) return IDX
+      return IDX
+    },
+    async (url) => (url.includes('amazonaws.com') ? Buffer.from('HTML') : Buffer.from('GRIB')),
+  )
+  assert.equal(corrupt.sourceLabel, 'Google Cloud')
+
+  await assert.rejects(
+    () =>
+      fetchGfsMirrorHour(
+        cycle,
+        3,
+        async () => {
+          throw Object.assign(new Error('HTTP 503'), { status: 503 })
+        },
+        async () => Buffer.from('GRIB'),
+      ),
+    /503/,
+  )
+})

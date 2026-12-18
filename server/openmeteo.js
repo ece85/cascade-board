@@ -165,7 +165,9 @@ async function fetchHost(modelId, stations, fetchJsonFn, host) {
     }
   }
   if (!runTime || valued < Math.ceil(stations.length / 2)) {
-    throw new Error(`Open-Meteo ${modelId} returned values for ${valued} of ${stations.length} stations`)
+    const error = new Error(`Open-Meteo ${modelId} returned values for ${valued} of ${stations.length} stations`)
+    error.status = 502
+    throw error
   }
   return { runTime, hoursReceived, stations: byId, host }
 }

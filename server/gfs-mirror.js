@@ -94,8 +94,8 @@ export async function fetchGfsMirrorHour(cycle, hour, fetchIndex = fetchText, fe
       const buffer = await fetchFromBase(base, cycle, hour, fetchIndex, fetchRange)
       return { buffer, sourceLabel: gfsMirrorLabel(base) }
     } catch (error) {
+      // A corrupt or empty hour is as unusable as a 5xx. Try the other mirror.
       last = error
-      if (!isMissing(error) && !isGfsServerError(error)) throw error
     }
   }
   if (last && isMissing(last)) return null

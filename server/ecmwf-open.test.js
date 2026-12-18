@@ -14,6 +14,7 @@ import {
   fetchWithEcmwfFallback,
   parseEcmwfIndex,
   readEcmwfPath,
+  resetEcmwfMirrors,
   snowInches,
   stepsFromEcmwf,
   waterMeters,
@@ -105,6 +106,7 @@ test('429, 5xx, and timeout fall through to ECMWF Open Data and a 400 does not',
     Object.assign(new Error('HTTP 429'), { status: 429 }),
     Object.assign(new Error('HTTP 503'), { status: 503 }),
     new Error('Upstream timed out'),
+    Object.assign(new Error('Open-Meteo ecmwf_ifs025 returned values for 0 of 215 stations'), { status: 502 }),
   ]
   for (const failure of cases) {
     let ecmwf = 0
@@ -177,6 +179,84 @@ test('a 503 from AWS falls through to the Google Cloud ECMWF bucket', async () =
   assert.match(text, /2t/)
   assert.equal(urls.length, 3)
   assert.match(urls[2], /storage\.googleapis\.com\/ecmwf-open-data/)
+})
+
+test('a live ECMWF read races every mirror and keeps the first answer', async () => {
+  resetEcmwfMirrors()
+  const seen = []
+  const fetchImpl = async (url, init) => {
+    seen.push(String(url))
+    if (String(url).includes('storage.googleapis.com')) {
+      return new Response('{"param":"2t"}\n', { status: 200 })
+    }
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(resolve, 4000)
+      init?.signal?.addEventListener('abort', () => {
+        clearTimeout(timer)
+        reject(Object.assign(new Error('aborted'), { name: 'AbortError' }))
+      })
+    })
+    return new Response('slow', { status: 200 })
+  }
+  try {
+    const started = Date.now()
+    const text = await readEcmwfPath('20261218/00z/ifs/0p25/oper/race.index', { timeout: 2000, fetchImpl, race: true })
+    assert.match(text, /2t/)
+    assert.equal(seen.length, 3)
+    assert.ok(seen.some((url) => url.startsWith('https://data.ecmwf.int/')))
+    assert.ok(seen.some((url) => url.includes('ecmwf-forecasts.s3.eu-central-1.amazonaws.com')))
+    assert.ok(seen.some((url) => url.includes('storage.googleapis.com/ecmwf-open-data')))
+    assert.ok(Date.now() - started < 1500)
+  } finally {
+    resetEcmwfMirrors()
+  }
+})
+
+test('429, timeout, empty index, and corrupt GRIB fall through every ECMWF mirror', async () => {
+  resetEcmwfMirrors()
+  const cases = [
+    async (url) => {
+      if (!url.includes('storage.googleapis.com')) throw Object.assign(new Error(`HTTP 429 for ${url}`), { status: 429 })
+      return new Response('{"param":"2t"}\n', { status: 200 })
+    },
+    async (url) => {
+      if (!url.includes('storage.googleapis.com')) throw new Error('The operation was aborted due to timeout')
+      return new Response('{"param":"2t"}\n', { status: 200 })
+    },
+    async (url) => {
+      if (!url.includes('storage.googleapis.com')) return new Response('', { status: 200 })
+      return new Response('{"param":"2t"}\n', { status: 200 })
+    },
+  ]
+  for (const fetchImpl of cases) {
+    resetEcmwfMirrors()
+    const text = await readEcmwfPath('20261218/00z/ifs/0p25/oper/file.index', { fetchImpl })
+    assert.match(text, /2t/)
+  }
+  resetEcmwfMirrors()
+
+  const gribCalls = []
+  const grib = await readEcmwfPath('20261218/00z/ifs/0p25/oper/file.grib2', {
+    range: { offset: 0, length: 4 },
+    fetchImpl: async (url) => {
+      gribCalls.push(url)
+      if (!url.includes('storage.googleapis.com')) return new Response('HTML', { status: 206 })
+      return new Response('GRIB', { status: 206 })
+    },
+  })
+  assert.equal(grib.subarray(0, 4).toString('ascii'), 'GRIB')
+  assert.equal(gribCalls.length, 3)
+
+  await assert.rejects(
+    () =>
+      readEcmwfPath('20261218/00z/aifs-single/0p25/oper/file.index', {
+        fetchImpl: async (url) => {
+          throw Object.assign(new Error(`HTTP 503 for ${url}`), { status: 503 })
+        },
+      }),
+    /503/,
+  )
+  resetEcmwfMirrors()
 })
 
 test('IFS publishes after 24 hours of steps and AI does not wait for that download', async () => {

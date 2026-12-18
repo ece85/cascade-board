@@ -180,6 +180,38 @@ test('NOMADS stays primary when it answers, and a ready cycle is not downloaded 
   assert.equal(ranges, 0)
 })
 
+test('a NOMADS hour that AWS has not published yet is retried and kept', async () => {
+  let reads = 0
+  const fetched = await ingestAigfsRun([{ id: 'nwac:43', lat: 90, lon: 0 }], {
+    now: Date.parse('2026-12-14T14:00:00Z'),
+    leadHours: [6],
+    fetchIndex: async (url) => {
+      if (url.includes('noaa-nws-graphcastgfs-pds')) {
+        throw Object.assign(new Error('HTTP 404'), { status: 404 })
+      }
+      if (url.includes('f006')) {
+        reads += 1
+        if (reads === 1) throw Object.assign(new Error('HTTP 404'), { status: 404 })
+      }
+      return IDX
+    },
+    fetchRange: async () => Buffer.from('GRIB'),
+    decodeGrib: () => [
+      message({ category: 0, parameter: 0, levelType: 103, level: 2, template: 0 }, 268),
+      message({ category: 2, parameter: 2, levelType: 103, level: 10, template: 0 }, 0),
+      message({ category: 2, parameter: 3, levelType: 103, level: 10, template: 0 }, 0),
+      message({ category: 1, parameter: 8, rangeHours: 6, template: 8 }, 25.4),
+    ],
+    fetchOpenMeteo: async () => {
+      throw new Error('Open-Meteo should not replace a NOMADS hour that returns on retry')
+    },
+  })
+  assert.equal(reads, 2)
+  assert.equal(fetched.sourceLabel, 'NOAA NOMADS')
+  assert.equal(fetched.hoursReceived, 1)
+  assert.equal(fetched.stations['nwac:43'][0].snowIn, 10)
+})
+
 test('both GRIB hosts failing uses Open-Meteo ncep_aigfs025 once, and a fresh copy is kept', async () => {
   const calls = []
   const fetched = await ingestAigfsRun([{ id: 'nwac:43', lat: 90, lon: 0 }], {

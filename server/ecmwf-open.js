@@ -46,6 +46,10 @@ function releaseEcmwfSlot() {
   else ecmwfSlots += 1
 }
 
+export function resetEcmwfMirrors() {
+  preferredMirror = null
+}
+
 export function ecmwfPublishDue(kind, count) {
   const first = kind === 'aifs' ? 4 : 8
   if (count < first) return false
@@ -198,8 +202,22 @@ async function readFromMirror(base, path, { range, fetchImpl, timeout, signal })
     error.status = response.status === 200 && range ? 502 : response.status
     throw error
   }
-  if (range) return Buffer.from(await response.arrayBuffer())
-  return response.text()
+  if (range) {
+    const buffer = Buffer.from(await response.arrayBuffer())
+    if (buffer.length < 4 || buffer.subarray(0, 4).toString('ascii') !== 'GRIB') {
+      const error = new Error(`ECMWF range from ${base} is not GRIB`)
+      error.status = 502
+      throw error
+    }
+    return buffer
+  }
+  const text = await response.text()
+  if (!text.includes('"param"')) {
+    const error = new Error(`ECMWF index from ${base} is empty`)
+    error.status = 502
+    throw error
+  }
+  return text
 }
 
 async function readSequential(path, options) {
@@ -229,7 +247,8 @@ function readRaced(path, options) {
     let settled = false
     const controllers = bases.map(() => new AbortController())
     bases.forEach((base, index) => {
-      readFromMirror(base, path, { ...options, signal: controllers[index].signal })
+      const signal = AbortSignal.any([controllers[index].signal, AbortSignal.timeout(options.timeout)])
+      readFromMirror(base, path, { ...options, signal })
         .then((body) => {
           if (settled) return
           settled = true
@@ -254,7 +273,7 @@ function readRaced(path, options) {
 
 export async function readEcmwfPath(path, options = {}) {
   const settings = { fetchImpl: options.fetchImpl || fetch, timeout: options.timeout || 12000, range: options.range }
-  if (options.fetchImpl) return readSequential(path, settings)
+  if (options.fetchImpl && !options.race) return readSequential(path, settings)
   await acquireEcmwfSlot()
   try {
     return await readRaced(path, settings)
@@ -279,7 +298,8 @@ async function latestCycle(kind, fetchImpl) {
   let lastError = null
   for (const cycle of ecmwfCycleCandidates()) {
     try {
-      const text = await readEcmwfPath(`${ecmwfObject(kind, cycle, last)}.index`, { fetchImpl })
+      // Only a test fetch stays in mirror order. The default fetch races.
+      const text = await readEcmwfPath(`${ecmwfObject(kind, cycle, last)}.index`, fetchImpl ? { fetchImpl } : {})
       if (String(text).includes('"param"')) return cycle
     } catch (error) {
       lastError = error
@@ -292,8 +312,7 @@ async function fetchEcmwfOpenNow(modelId, stations, options = {}) {
   const kind = ecmwfKind(modelId)
   const list = (stations || []).filter((station) => Number.isFinite(station.lat) && Number.isFinite(station.lon))
   if (!list.length) throw new Error('No stations to forecast')
-  const fetchImpl = options.fetchImpl || fetch
-  const cycle = options.cycle || (await latestCycle(kind, fetchImpl))
+  const cycle = options.cycle || (await latestCycle(kind, options.fetchImpl))
   if (options.previousRunTime && cycle.runTime === options.previousRunTime) return { unchanged: true, runTime: cycle.runTime }
   const hours = ecmwfLeadHours(kind)
   const samples = list.map(() => [])
@@ -303,7 +322,7 @@ async function fetchEcmwfOpenNow(modelId, stations, options = {}) {
     const objectPath = ecmwfObject(kind, cycle, hour)
     let rows
     try {
-      rows = parseEcmwfIndex(await readEcmwfPath(`${objectPath}.index`, { fetchImpl }))
+      rows = parseEcmwfIndex(await readEcmwfPath(`${objectPath}.index`, options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}))
     } catch (error) {
       if (samples[0].length && samples[0].at(-1).hour >= 48) break
       throw error
@@ -312,7 +331,7 @@ async function fetchEcmwfOpenNow(modelId, stations, options = {}) {
     try {
       for (const param of fields) {
         const range = ecmwfFieldRange(rows, param)
-        values[param] = range ? sampleMessage(await readEcmwfPath(`${objectPath}.grib2`, { range, fetchImpl }), list) : list.map(() => null)
+        values[param] = range ? sampleMessage(await readEcmwfPath(`${objectPath}.grib2`, options.fetchImpl ? { range, fetchImpl: options.fetchImpl } : { range }), list) : list.map(() => null)
         await yieldEventLoop()
       }
     } catch (error) {

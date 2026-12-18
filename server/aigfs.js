@@ -183,7 +183,8 @@ async function downloadCycle(cycle, stations, { fetchIndex, fetchRange, decode, 
   let received = 0
   let failed = 0
 
-  for (const hour of leadHours) {
+  const missed = []
+  const takeHour = async (hour) => {
     let buffer = null
     let last = null
     for (let hostIndex = state.hostIndex; hostIndex < AIGFS_HOSTS.length; hostIndex += 1) {
@@ -203,30 +204,22 @@ async function downloadCycle(cycle, stations, { fetchIndex, fetchRange, decode, 
       }
     }
     if (!buffer) {
-      failed += 1
-      if (last && !isMissing(last)) console.warn(`AIGFS f${String(hour).padStart(3, '0')} ${last.message}`)
-      await new Promise((resolve) => setImmediate(resolve))
-      continue
+      if (last) console.warn(`AIGFS f${String(hour).padStart(3, '0')} ${last.message}`)
+      return false
     }
     let messages
     try {
       messages = decode(buffer)
     } catch (error) {
-      failed += 1
       console.warn(`AIGFS f${String(hour).padStart(3, '0')} decode ${error.message}`)
-      await new Promise((resolve) => setImmediate(resolve))
-      continue
+      return false
     }
-    if (!messages?.length) {
-      failed += 1
-      continue
-    }
+    if (!messages?.length) return false
     if (!grid) {
       grid = messages[0].grid
       for (const station of stations) placed.push({ id: station.id, index: gridIndex(grid, station.lat, station.lon) })
     } else if (messages[0].grid?.ni !== grid.ni || messages[0].grid?.nj !== grid.nj) {
-      failed += 1
-      continue
+      return false
     }
     for (const station of placed) {
       if (station.index < 0) continue
@@ -238,6 +231,17 @@ async function downloadCycle(cycle, stations, { fetchIndex, fetchRange, decode, 
     if (received % 8 === 0) {
       console.log(`AIGFS ${cycle.ymd} ${cycle.hh}Z ${received}/${leadHours.length} hours via ${state.sourceLabel}`)
     }
+    return true
+  }
+
+  for (const hour of leadHours) {
+    if (!(await takeHour(hour))) missed.push(hour)
+    await new Promise((resolve) => setImmediate(resolve))
+  }
+  // AWS often lags the newest NOMADS cycle, so a miss is retried once on the
+  // host that is already serving the run before the hour is dropped.
+  for (const hour of missed) {
+    if (!(await takeHour(hour))) failed += 1
     await new Promise((resolve) => setImmediate(resolve))
   }
 

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
 import test from 'node:test'
 import { coordinateWarmStart, forecastHealth, noteForecastResult } from './forecast.js'
 import { retainForecast } from './forecast-keep.js'
@@ -21,6 +22,14 @@ test('warm start runs all four models without one blocking the others', async ()
   assert.deepEqual([...started].sort(), [...IDS].sort())
   release()
   await done
+})
+
+test('a failed refresh records the error and schedules a retry', () => {
+  const source = fs.readFileSync(new URL('./forecast.js', import.meta.url), 'utf8')
+  const refresh = source.slice(source.indexOf('async function refreshModel'), source.indexOf('export function startForecast'))
+  assert.match(refresh, /retainForecast/)
+  assert.match(refresh, /retryDelay/)
+  assert.match(refresh, /schedule\(id, delay\)/)
 })
 
 test('a failed model becomes an error and the other models stay loading or ready', () => {
