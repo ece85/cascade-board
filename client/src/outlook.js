@@ -14,8 +14,11 @@ export const SKI_THRESHOLDS = {
   storm24hIn: 6,
   overnightIn: 4,
   freezingF: 32,
-  warmupRiseF: 8,
-  warmupWindowMs: 3 * HOUR_MS,
+  primeTempF: 28,
+  primeSnowIn: 8,
+  primeBaseSnowIn: 6,
+  primeBaseIn: 40,
+  heavySnowIn: 4,
   windMph: 25,
   gustMph: 35,
   rainHourIn: 0.02,
@@ -23,10 +26,12 @@ export const SKI_THRESHOLDS = {
   daySnowIn: 1,
 }
 
+// 2 m temperature wins. A freezing level is only a stand-in when that step
+// has no temperature, so a mid-30s hour is never treated as cold.
 export function aboveFreezing(hour, elevationFt) {
   if (!hour) return false
-  if (hour.freezingFt != null && elevationFt != null) return hour.freezingFt > elevationFt
   if (hour.tempF != null) return hour.tempF > SKI_THRESHOLDS.freezingF
+  if (hour.freezingFt != null && elevationFt != null) return hour.freezingFt > elevationFt
   return false
 }
 
@@ -129,50 +134,106 @@ function skiDayFor(lat, lon, event) {
   return { sunrise: sun.sunrise, sunset: sun.sunset }
 }
 
-function warmupHour(day, elevationFt) {
-  let wasCold = false
-  let crossed = null
-  for (const hour of day) {
-    if (!aboveFreezing(hour, elevationFt)) wasCold = true
-    else if (wasCold && crossed == null) crossed = hour.t
-  }
-  const usesFreezingLevel = elevationFt != null && day.some((hour) => hour.freezingFt != null)
-  if (usesFreezingLevel) return crossed
-  let sharp = null
-  for (let i = 0; i < day.length; i += 1) {
-    for (let j = i; j < day.length; j += 1) {
-      if (day[j].t - day[i].t > SKI_THRESHOLDS.warmupWindowMs) break
-      if (day[i].tempF == null || day[j].tempF == null) continue
-      if (day[j].tempF - day[i].tempF >= SKI_THRESHOLDS.warmupRiseF && day[j].tempF > SKI_THRESHOLDS.freezingF) {
-        sharp = sharp == null ? day[j].t : Math.min(sharp, day[j].t)
-      }
-    }
-  }
-  if (crossed == null) return sharp
-  if (sharp == null) return crossed
-  return Math.min(crossed, sharp)
+function skiDayHours(hours, skiDay) {
+  if (skiDay.sunrise == null || skiDay.sunset == null) return []
+  return hours.filter((hour) => hour.t > skiDay.sunrise && hour.t <= skiDay.sunset)
 }
 
-function timingPhrase(hours, event, skiDay, elevationFt) {
-  const day = hours.filter((hour) => skiDay.sunrise != null && skiDay.sunset != null && hour.t > skiDay.sunrise && hour.t <= skiDay.sunset)
-  const warmup = warmupHour(day, elevationFt)
-  if (warmup) return `get there early, before ${pacificHourLabel(warmup)}`
-  const morningSnow = snowBetween(hours, skiDay.sunrise, skiDay.sunrise + 3 * HOUR_MS)
+function maxReading(hours, key) {
+  let max = null
+  for (const hour of hours) {
+    if (hour[key] == null) continue
+    max = Math.max(max ?? 0, hour[key])
+  }
+  return max
+}
+
+function isDeep(snow, depth) {
+  if (snow >= SKI_THRESHOLDS.primeSnowIn) return true
+  return snow >= SKI_THRESHOLDS.primeBaseSnowIn && depth != null && depth >= SKI_THRESHOLDS.primeBaseIn
+}
+
+function temperatureCall(day) {
+  const temps = day.filter((hour) => hour.tempF != null)
+  if (!temps.length) return { kind: 'unknown' }
+  let crossed = null
+  let sawAtOrBelow = false
+  let sawAbove = false
+  let allBelowPrime = true
+  for (const hour of temps) {
+    if (hour.tempF > SKI_THRESHOLDS.freezingF) {
+      sawAbove = true
+      if (sawAtOrBelow && crossed == null) crossed = hour.t
+    } else {
+      sawAtOrBelow = true
+    }
+    if (!(hour.tempF < SKI_THRESHOLDS.primeTempF)) allBelowPrime = false
+  }
+  if (crossed != null) return { kind: 'warming', at: crossed }
+  if (sawAbove) return { kind: 'manky' }
+  if (allBelowPrime) return { kind: 'cold' }
+  return { kind: 'between' }
+}
+
+function windText(wind) {
+  const shown = Math.max(SKI_THRESHOLDS.windMph + 1, Math.round(wind))
+  return `steady winds to ${shown} mph`
+}
+
+function baseTiming(hours, event, skiDay, day) {
+  const morningSnow = snowBetween(hours, skiDay.sunrise, (skiDay.sunrise || 0) + 3 * HOUR_MS)
+  const weekday = pacificWeekday(skiDay.sunrise || event.start)
   if (event.kind === 'overnight' && morningSnow < SKI_THRESHOLDS.snowEndIn) {
-    return `first chair ${pacificWeekday(skiDay.sunrise)} morning`
+    return { id: 'first', weekday, text: `first chair ${weekday} morning` }
   }
   const afternoonSnow = snowBetween(hours, (skiDay.sunrise || 0) + 3 * HOUR_MS, skiDay.sunset || 0)
-  const staysCold = day.length > 0 && day.every((hour) => !aboveFreezing(hour, elevationFt))
-  if (afternoonSnow >= SKI_THRESHOLDS.daySnowIn && staysCold) return 'skis well all day, afternoon refills'
-  return `ski ${pacificWeekday(skiDay.sunrise || event.start)} morning while it is fresh`
+  const staysAtOrBelow =
+    day.length > 0 && day.every((hour) => hour.tempF == null || hour.tempF <= SKI_THRESHOLDS.freezingF)
+  if (afternoonSnow >= SKI_THRESHOLDS.daySnowIn && staysAtOrBelow) {
+    return { id: 'allday', weekday, text: 'skis well all day, afternoon refills' }
+  }
+  return { id: 'morning', weekday, text: `ski ${weekday} morning while it is fresh` }
 }
 
-function riskPhrase(hours, event, skiDay, elevationFt, depthIn) {
+function conditionPhrase(hours, event, skiDay, snow, depth) {
+  const day = skiDayHours(hours, skiDay)
+  const until = skiDay.sunset || event.start + 18 * HOUR_MS
+  const judged = day.some((hour) => hour.tempF != null)
+    ? day
+    : hours.filter((hour) => hour.t > event.start - HOUR_MS && hour.t <= until)
+  const call = temperatureCall(judged)
+  const wind = maxReading(judged, 'windMph')
+  const stormy = wind != null && wind > SKI_THRESHOLDS.windMph
+  const deep = isDeep(snow, depth)
+  const timing = baseTiming(hours, event, skiDay, judged)
+  let text
+  if (call.kind === 'warming') {
+    const early = `get there early, before ${pacificHourLabel(call.at)}, gets manky`
+    text = stormy ? `stormy, ${early}` : early
+  } else if (call.kind === 'manky') {
+    const heavy = snow >= SKI_THRESHOLDS.heavySnowIn
+    if (stormy && heavy) text = 'stormy, manky, heavy snow'
+    else if (stormy) text = `stormy and manky, ${windText(wind)}`
+    else text = heavy ? 'manky, heavy snow' : 'warm and manky'
+  } else if (stormy && call.kind === 'cold' && deep) {
+    text = 'deep and cold, but stormy'
+  } else if (stormy) {
+    text = `stormy, ${windText(wind)}`
+  } else if (call.kind === 'cold' && deep) {
+    if (timing.id === 'first') text = 'prime first chair'
+    else if (timing.id === 'allday') text = 'prime all day with refills'
+    else text = `prime ${timing.weekday} morning`
+  } else {
+    text = timing.text
+  }
+  return { text, wind, stormy }
+}
+
+function riskPhrase(hours, event, skiDay, elevationFt, depthIn, callout) {
   const until = skiDay.sunset || event.start + 18 * HOUR_MS
   const slice = hours.filter((hour) => hour.t > event.start - HOUR_MS && hour.t <= until)
   let rainAt = null
   let fallen = 0
-  let maxWind = null
   let maxGust = null
   let gustSeen = false
   for (const hour of slice) {
@@ -182,7 +243,6 @@ function riskPhrase(hours, event, skiDay, elevationFt, depthIn) {
       aboveFreezing(hour, elevationFt) &&
       !(hour.snowIn > 0.02)
     if (raining && (depthIn > 0 || fallen > 0.2) && rainAt == null) rainAt = hour.t
-    if (hour.windMph != null) maxWind = Math.max(maxWind ?? 0, hour.windMph)
     if (hour.gustMph != null) {
       gustSeen = true
       maxGust = Math.max(maxGust ?? 0, hour.gustMph)
@@ -191,7 +251,7 @@ function riskPhrase(hours, event, skiDay, elevationFt, depthIn) {
   const bits = []
   if (rainAt) bits.push(`rain on snow after ${pacificHourLabel(rainAt)}`)
   if (gustSeen && maxGust >= SKI_THRESHOLDS.gustMph) bits.push(`gusts to ${Math.round(maxGust)} mph`)
-  else if (maxWind != null && maxWind >= SKI_THRESHOLDS.windMph) bits.push(`wind to ${Math.round(maxWind)} mph`)
+  if (callout.stormy && !callout.text.includes('steady winds')) bits.push(windText(callout.wind))
   return bits.join(' · ')
 }
 
@@ -232,14 +292,14 @@ export function skiOutlook({ steps, depthIn = null, lat, lon, elevationFt = null
     weekday: 'short',
     hour: 'numeric',
   }).format(new Date(event.start))
-  const timing = timingPhrase(hours, event, skiDay, elevationFt)
+  const callout = conditionPhrase(hours, event, skiDay, snow, depth)
   const parts = [when, snowText]
   if (temps) parts.push(temps)
-  parts.push(timing)
+  parts.push(callout.text)
   return {
     kind: 'event',
     text: parts.join(' · '),
-    detail: riskPhrase(hours, event, skiDay, elevationFt, depth),
+    detail: riskPhrase(hours, event, skiDay, elevationFt, depth, callout),
     day: pacificDayLabel(event.start),
   }
 }
