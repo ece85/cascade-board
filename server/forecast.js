@@ -26,7 +26,8 @@ export const MODEL_LABEL = 'GFS 0.25°'
 export const SOURCE =
   'NOAA NOMADS gfs.tCCz.pgrb2.0p25, then AWS noaa-gfs-bdp-pds, then Google Cloud global-forecast-system, then Open-Meteo gfs_global'
 export const SNOW_RATIO = 10
-export const HORIZON_HOURS = 384
+export const HORIZON_HOURS = 240
+export const PARTIAL_HOURS = [24, 72]
 export const CHECK_INTERVAL_MS = HOUR_MS
 // IFS and AIFS each publish about four cycles a day. Polling faster than
 // that is what tripped the Open-Meteo per-IP limit.
@@ -76,7 +77,7 @@ export const MODELS = {
     snowRatio: 10,
     snowNote: AIGFS_SNOW_NOTE,
     fieldNote: AIGFS_FIELD_NOTE,
-    horizonHours: 384,
+    horizonHours: HORIZON_HOURS,
     cache: 'forecast-graphcast025.json',
   },
 }
@@ -336,7 +337,7 @@ async function cycleSource(cycle) {
   const url = `https://nomads.ncep.noaa.gov/pub/data/nccf/com/gfs/prod/gfs.${cycle.ymd}/${cycle.hh}/atmos/`
   try {
     const listing = await fetchText(url, { timeout: 20000 })
-    if (listing.includes('pgrb2.0p25.f384')) return 'nomads'
+    if (listing.includes('pgrb2.0p25.f240')) return 'nomads'
   } catch {
     /* NOMADS listing failed; the public S3 mirror may still have the run. */
   }
@@ -368,18 +369,63 @@ async function pool(items, limit, fn) {
   await Promise.all(workers)
 }
 
-async function ingest(cycle, stations) {
+function gfsRecord(cycle, mirror, stations, samples, received, hours, partial) {
+  const byId = {}
+  for (const station of stations) {
+    byId[station.id] = stepsFromSamples(samples.get(station.id), cycle.runTime)
+  }
+  return {
+    model: MODEL_ID,
+    source: mirror.sourceLabel ? `GFS 0.25° via ${mirror.sourceLabel}` : 'NOAA NOMADS gfs.tCCz.pgrb2.0p25',
+    sourceLabel: mirror.sourceLabel || 'NOAA NOMADS',
+    runTime: cycle.runTime,
+    fetchedAt: Date.now(),
+    status: 'ready',
+    stale: false,
+    error: null,
+    partial: Boolean(partial),
+    hoursReceived: received,
+    hoursExpected: hours.length,
+    stations: byId,
+  }
+}
+
+export function partialDue(hour, published) {
+  return PARTIAL_HOURS.find((mark) => hour >= mark && !published.has(mark)) || null
+}
+
+export async function ingestGfsCycle(cycle, stations, options = {}) {
+  const onPartial = typeof options === 'function' ? options : options.onPartial
+  const fetchHour = options.fetchHour || ((hour, mirror) => fetchHourBuffer(cycle, hour, mirror))
+  const decode = options.decodeGrib || decodeGrib
+  return ingest(cycle, stations, onPartial, fetchHour, decode)
+}
+
+async function ingest(cycle, stations, onPartial, fetchHour = (hour, mirror) => fetchHourBuffer(cycle, hour, mirror), decode = decodeGrib) {
   const hours = forecastLeadHours()
   const samples = new Map(stations.map((station) => [station.id, []]))
   let grid = null
   const placed = []
   let received = 0
   let failed = 0
+  let latestHour = 0
+  const published = new Set()
   const mirror = { useS3: cycle.via === 's3' }
+  const publishPartial = (hour) => {
+    const mark = partialDue(hour, published)
+    if (!mark || received < 24 || typeof onPartial !== 'function') return
+    published.add(mark)
+    try {
+      onPartial(gfsRecord(cycle, mirror, stations, samples, received, hours, true))
+      console.log(`GFS ${cycle.ymd} ${cycle.hh}Z partial through ${mark}h, ${received}/${hours.length} hours`)
+    } catch (error) {
+      console.warn(`GFS partial publish failed: ${error.message}`)
+    }
+  }
   await pool(hours, cycle.via === 's3' ? 1 : FETCH_CONCURRENCY, async (hour) => {
     let buffer
     try {
-      buffer = await fetchHourBuffer(cycle, hour, mirror)
+      buffer = await fetchHour(hour, mirror)
     } catch (error) {
       failed += 1
       console.warn(`GFS f${hour} ${error.message}`)
@@ -391,7 +437,7 @@ async function ingest(cycle, stations) {
     }
     let messages
     try {
-      messages = decodeGrib(buffer)
+      messages = decode(buffer)
     } catch (error) {
       failed += 1
       console.warn(`GFS f${hour} decode ${error.message}`)
@@ -415,32 +461,18 @@ async function ingest(cycle, stations) {
       samples.get(station.id).push(sample)
     }
     received += 1
+    if (hour > latestHour) latestHour = hour
+    publishPartial(latestHour)
     if (received % 20 === 0) console.log(`GFS ${cycle.ymd} ${cycle.hh}Z ${received}/${hours.length} hours`)
     await new Promise((resolve) => setImmediate(resolve))
   })
   if (received < 24) {
     throw new Error(`GFS run ${cycle.ymd} ${cycle.hh}Z returned only ${received} hours`)
   }
-  const byId = {}
-  for (const station of stations) {
-    byId[station.id] = stepsFromSamples(samples.get(station.id), cycle.runTime)
-  }
   console.log(
     `GFS ${cycle.ymd} ${cycle.hh}Z ready. ${received}/${hours.length} hours, ${failed} missed, ${stations.length} stations`,
   )
-  return {
-    model: MODEL_ID,
-    source: mirror.sourceLabel ? `GFS 0.25° via ${mirror.sourceLabel}` : 'NOAA NOMADS gfs.tCCz.pgrb2.0p25',
-    sourceLabel: mirror.sourceLabel || 'NOAA NOMADS',
-    runTime: cycle.runTime,
-    fetchedAt: Date.now(),
-    status: 'ready',
-    stale: false,
-    error: null,
-    hoursReceived: received,
-    hoursExpected: hours.length,
-    stations: byId,
-  }
+  return gfsRecord(cycle, mirror, stations, samples, received, hours, false)
 }
 
 function schedule(id, delay) {
@@ -461,11 +493,15 @@ async function ingestGfsGrib(stations) {
     current?.runTime === cycle.runTime &&
     current.hoursReceived &&
     hasForecastData(current) &&
+    !current.partial &&
     !current.source
   ) {
     return { ...current, status: 'ready', stale: false, error: null }
   }
-  return ingest(cycle, stations)
+  return ingestGfsCycle(cycle, stations, (partial) => {
+    records[MODEL_ID] = partial
+    noteForecastWindow(MODEL_ID)
+  })
 }
 
 async function ingestGfs(stations) {
@@ -516,6 +552,7 @@ async function ingestEcmwfModel(meta, stations, { force = false } = {}) {
         previousRunTime: previous?.sourceLabel === ECMWF_SOURCE_LABEL ? previous.runTime : null,
         onPartial: (partial) => {
           records[meta.id] = ecmwfRecord(meta, partial)
+          noteForecastWindow(meta.id)
         },
       }),
   })
@@ -547,10 +584,20 @@ function ecmwfRecord(meta, fetched) {
 
 async function ingestAigfs(stations) {
   const previous = records[AIGFS_MODEL_ID]
-  const fetched = await ingestAigfsRun(stations, { previous })
+  const fetched = await ingestAigfsRun(stations, {
+    previous,
+    onPartial: (partial) => {
+      records[AIGFS_MODEL_ID] = aigfsRecord(partial)
+      noteForecastWindow(AIGFS_MODEL_ID)
+    },
+  })
   if (fetched.unchanged && hasForecastData(previous)) {
     return { ...previous, status: 'ready', stale: false, error: null }
   }
+  return aigfsRecord(fetched)
+}
+
+function aigfsRecord(fetched) {
   const meta = MODELS[AIGFS_MODEL_ID]
   return {
     model: meta.id,
@@ -565,6 +612,7 @@ async function ingestAigfs(stations) {
     status: 'ready',
     stale: false,
     error: null,
+    partial: Boolean(fetched.partial),
     hoursReceived: fetched.hoursReceived,
     stations: fetched.stations,
   }
@@ -612,8 +660,8 @@ export function forecastHealth() {
   })
 }
 
-// Starts every model without awaiting the previous one. A slow Euro GRIB
-// download cannot keep AI, GFS, or Google out of `loading`.
+// Starts every model without awaiting the previous one. Kept for tests that
+// still want a fully parallel start. Boot uses the priority queue instead.
 export async function coordinateWarmStart(ids, runOne) {
   await Promise.all(
     ids.map(async (id) => {
@@ -624,6 +672,103 @@ export async function coordinateWarmStart(ids, runOne) {
       }
     }),
   )
+}
+
+export function warmStartOrder(priorityId, ids = Object.keys(MODELS)) {
+  const first = resolveModel(priorityId)
+  const rest = ids.filter((id) => id !== first)
+  return [first, ...rest]
+}
+
+// One GRIB decoder at a time until the requested model has a usable window.
+// After that, one background model may run beside the backfill so a tab
+// switch is not stuck behind the rest of a 10-day download.
+export function createWarmQueue({ run, models = Object.keys(MODELS) } = {}) {
+  const pending = []
+  const windowed = new Set()
+  const active = new Set()
+  let priority = models[0]
+
+  function enqueue(id, front = false) {
+    if (!models.includes(id) || active.has(id)) return
+    const index = pending.indexOf(id)
+    if (index >= 0) pending.splice(index, 1)
+    if (front) pending.unshift(id)
+    else pending.push(id)
+  }
+
+  function pump() {
+    if (!pending.length) return
+    const priorityWaiting = active.has(priority) && !windowed.has(priority)
+    if (priorityWaiting) return
+    const limit = windowed.has(priority) || !active.has(priority) ? 2 : 1
+    while (pending.length && active.size < limit) {
+      if (active.has(priority) && !windowed.has(priority)) break
+      const id = pending.shift()
+      if (active.has(id)) continue
+      active.add(id)
+      Promise.resolve()
+        .then(() => run(id))
+        .catch((error) => {
+          console.warn(`Forecast warm start ${id} failed: ${cleanErrorMessage(error)}`)
+        })
+        .finally(() => {
+          active.delete(id)
+          windowed.add(id)
+          pump()
+        })
+    }
+  }
+
+  return {
+    start(priorityId = models[0]) {
+      priority = resolveModel(priorityId)
+      pending.length = 0
+      for (const id of warmStartOrder(priority, models)) enqueue(id)
+      pump()
+    },
+    prioritize(requested) {
+      const id = resolveModel(requested)
+      priority = id
+      if (!active.has(id) && !windowed.has(id)) enqueue(id, true)
+      // A tab switch during the first window starts that model now. The
+      // download already in flight keeps going; nothing new starts beside it
+      // until the requested model has published.
+      if (!active.has(id) && !windowed.has(id) && active.size < 2) {
+        const index = pending.indexOf(id)
+        if (index >= 0) pending.splice(index, 1)
+        active.add(id)
+        Promise.resolve()
+          .then(() => run(id))
+          .catch((error) => {
+            console.warn(`Forecast warm start ${id} failed: ${cleanErrorMessage(error)}`)
+          })
+          .finally(() => {
+            active.delete(id)
+            windowed.add(id)
+            pump()
+          })
+      }
+      pump()
+    },
+    noteWindow(id) {
+      windowed.add(id)
+      pump()
+    },
+    snapshot() {
+      return { priority, pending: [...pending], active: [...active], windowed: [...windowed] }
+    },
+  }
+}
+
+let warmQueue = null
+
+function noteForecastWindow(id) {
+  warmQueue?.noteWindow(id)
+}
+
+export function prioritizeForecast(requested) {
+  warmQueue?.prioritize(requested || MODEL_ID)
 }
 
 export function noteForecastResult(id, record) {
@@ -650,7 +795,8 @@ async function refreshModel(id) {
       next.sourceLabel = id === MODEL_ID || id === AIGFS_MODEL_ID ? 'NOAA NOMADS' : ECMWF_SOURCE_LABEL
     }
     records[id] = next
-    writeJson(meta.cache, next)
+    if (!next.partial) writeJson(meta.cache, next)
+    if (!next.partial) noteForecastWindow(id)
     attempts[id] = 0
     schedule(id, id === MODEL_ID || id === AIGFS_MODEL_ID ? CHECK_INTERVAL_MS : ECMWF_CHECK_INTERVAL_MS)
   } catch (error) {
@@ -659,6 +805,7 @@ async function refreshModel(id) {
     const delay = retryDelay(attempts[id] || 0)
     attempts[id] = (attempts[id] || 0) + 1
     schedule(id, delay)
+    noteForecastWindow(id)
   } finally {
     running[id] = false
     if (preferEcmwf[id]) void refreshModel(id)
@@ -687,12 +834,14 @@ export function startForecast(loadStations) {
   stationLoader = loadStations
   const ids = Object.keys(MODELS)
   for (const id of ids) markLoading(id)
-  void coordinateWarmStart(ids, (id) => refreshModel(id))
+  warmQueue = createWarmQueue({ run: (id) => refreshModel(id), models: ids })
+  warmQueue.start(MODEL_ID)
 }
 
 export function bustForecast() {
-  for (const id of Object.keys(MODELS)) {
-    attempts[id] = 0
-    void refreshModel(id)
+  for (const id of Object.keys(MODELS)) attempts[id] = 0
+  if (!warmQueue) {
+    warmQueue = createWarmQueue({ run: (id) => refreshModel(id) })
   }
+  warmQueue.start(MODEL_ID)
 }

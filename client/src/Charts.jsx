@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { fmtTick } from './format'
 import { PRECIP_SNOW_SCALE_CSS, precipSnowGradientStops, precipSnowTempColor } from './snow-color.js'
 import { nightIntervals, timeAxisMarks } from './time.js'
+import { isZoomed, panWindow, pointerDistance, pointerMidpoint, timeAt, zoomAround } from './zoom.js'
 
 function niceTicks(low, high, count = 4) {
   const span = high - low
@@ -67,9 +68,28 @@ export function nearestChartPoint(points, xOf, localX, maxDistance = 40) {
   return best
 }
 
-export function TimeChart({ points, kind = 'line', series, lines = [], yLabel, min, max, ticks, tickFormat, range, now, overlay, domain, lat, lon }) {
+export function TimeChart({
+  points,
+  kind = 'line',
+  series,
+  lines = [],
+  yLabel,
+  min,
+  max,
+  ticks,
+  tickFormat,
+  range,
+  now,
+  overlay,
+  domain,
+  fullDomain,
+  onDomainChange,
+  lat,
+  lon,
+}) {
   const ref = useRef(null)
   const svgRef = useRef(null)
+  const gesture = useRef({ pointers: new Map(), pinch: null, pan: null, lastTap: 0 })
   const gradientId = `precip-snow-${useId().replace(/:/g, '')}`
   const [tip, setTip] = useState(null)
   const [hiddenLines, setHiddenLines] = useState(() => new Set())
@@ -91,9 +111,11 @@ export function TimeChart({ points, kind = 'line', series, lines = [], yLabel, m
   const activeRight = [...(overlay?.key ? [overlay] : []), ...(lines || []).filter((item) => item.axis === 'right')].filter(
     (item) => !hiddenLines.has(item.key),
   )
+  const view = domain || fullDomain
   const values = []
   const rightValues = []
   for (const point of points || []) {
+    if (view && (point.t < view.t0 || point.t > view.t1)) continue
     for (const item of [...series, ...activeLeft]) {
       const value = point[item.key]
       if (value != null && Number.isFinite(value)) values.push(value)
@@ -102,15 +124,6 @@ export function TimeChart({ points, kind = 'line', series, lines = [], yLabel, m
       const value = point[item.key]
       if (value != null && Number.isFinite(value)) rightValues.push(value)
     }
-  }
-
-  if (!points?.length || (!values.length && !rightValues.length)) {
-    return (
-      <div className="chart" ref={ref}>
-        <div className="chart-label">{yLabel}</div>
-        <p className="chart-empty">No data in this window.</p>
-      </div>
-    )
   }
 
   const overlayOn = rightValues.length > 0
@@ -240,6 +253,118 @@ export function TimeChart({ points, kind = 'line', series, lines = [], yLabel, m
     })
   }
 
+  const full = fullDomain || domain
+  const zoomed = isZoomed(domain, full)
+
+  function chartBounds() {
+    const svg = svgRef.current
+    if (!svg) return null
+    const bounds = svg.getBoundingClientRect()
+    return { left: bounds.left, width: bounds.width, viewWidth: width }
+  }
+
+  function anchorTime(clientX) {
+    const bounds = chartBounds()
+    if (!bounds || !domain) return domain?.t0
+    return timeAt(clientX, bounds, domain, pad.l, pad.r)
+  }
+
+  function applyWindow(next) {
+    if (typeof onDomainChange === 'function') onDomainChange(next)
+  }
+
+  useEffect(() => {
+    const svg = svgRef.current
+    if (!svg || !full || typeof onDomainChange !== 'function') return undefined
+
+    const onWheel = (event) => {
+      if (!event.ctrlKey && !event.metaKey) return
+      event.preventDefault()
+      const scale = event.deltaY < 0 ? 1.12 : 1 / 1.12
+      applyWindow(zoomAround(domain, full, anchorTime(event.clientX), scale))
+    }
+
+    const onTouchMove = (event) => {
+      if (event.touches.length >= 2) event.preventDefault()
+      else if (gesture.current.pan?.locked) event.preventDefault()
+    }
+
+    svg.addEventListener('wheel', onWheel, { passive: false })
+    svg.addEventListener('touchmove', onTouchMove, { passive: false })
+    return () => {
+      svg.removeEventListener('wheel', onWheel)
+      svg.removeEventListener('touchmove', onTouchMove)
+    }
+  })
+
+  function onPointerDown(event) {
+    showTip(event)
+    const state = gesture.current
+    state.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY })
+    if (state.pointers.size === 2 && domain && full) {
+      const [a, b] = [...state.pointers.values()]
+      state.pinch = { distance: pointerDistance(a, b), window: domain }
+      state.pan = null
+    } else if (state.pointers.size === 1) {
+      state.pan = { x: event.clientX, y: event.clientY, window: domain, locked: false, axis: null }
+      const nowTap = Date.now()
+      if (zoomed && nowTap - state.lastTap < 320) {
+        applyWindow(full)
+        state.lastTap = 0
+      } else {
+        state.lastTap = nowTap
+      }
+    }
+  }
+
+  function onPointerMove(event) {
+    const state = gesture.current
+    if (state.pointers.has(event.pointerId)) {
+      state.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY })
+    }
+    if (state.pinch && state.pointers.size >= 2 && domain && full) {
+      const [a, b] = [...state.pointers.values()]
+      const distance = pointerDistance(a, b)
+      if (state.pinch.distance > 8 && distance > 8) {
+        const mid = pointerMidpoint(a, b)
+        applyWindow(zoomAround(state.pinch.window, full, anchorTime(mid.x), distance / state.pinch.distance))
+      }
+      return
+    }
+    if (state.pan && zoomed && domain && full && state.pointers.size === 1) {
+      const dx = event.clientX - state.pan.x
+      const dy = event.clientY - state.pan.y
+      if (!state.pan.axis && Math.hypot(dx, dy) > 8) {
+        state.pan.axis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y'
+        state.pan.locked = state.pan.axis === 'x'
+      }
+      if (state.pan.axis === 'x') {
+        const bounds = chartBounds()
+        const plotWidth = Math.max(1, (bounds?.width || width) - pad.l - pad.r)
+        const deltaMs = (-dx / plotWidth) * (state.pan.window.t1 - state.pan.window.t0)
+        applyWindow(panWindow(state.pan.window, full, deltaMs))
+        return
+      }
+    }
+    showTip(event)
+  }
+
+  function onPointerUp(event) {
+    const state = gesture.current
+    state.pointers.delete(event.pointerId)
+    if (state.pointers.size < 2) state.pinch = null
+    if (state.pointers.size === 0) state.pan = null
+  }
+
+  if (!points?.length || (!values.length && !rightValues.length)) {
+    return (
+      <div className="chart" ref={ref}>
+        <div className="chart-label">{yLabel}</div>
+        <p className="chart-empty">No data in this window.</p>
+      </div>
+    )
+  }
+
   return (
     <div className="chart" ref={ref}>
       <div className={overlayOn ? 'chart-label has-overlay' : 'chart-label'}>
@@ -255,8 +380,11 @@ export function TimeChart({ points, kind = 'line', series, lines = [], yLabel, m
         aria-label={yLabel}
         data-t0={t0}
         data-t1={t1}
-        onPointerDown={showTip}
-        onPointerMove={showTip}
+        data-zoomed={zoomed ? 'true' : 'false'}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onPointerCancel={onPointerUp}
         onPointerLeave={() => setTip(null)}
       >
         {tempGradients.map((gradient) =>
@@ -493,6 +621,11 @@ export function TimeChart({ points, kind = 'line', series, lines = [], yLabel, m
           </button>
         ))}
       </div>
+      {zoomed && (
+        <button type="button" className="zoom-reset" onClick={() => applyWindow(full)}>
+          Reset zoom
+        </button>
+      )}
       {tip && <p className="chart-tip">{tip}</p>}
     </div>
   )

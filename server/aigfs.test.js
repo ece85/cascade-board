@@ -57,9 +57,9 @@ test('AIGFS index keeps 10 m wind, 2 m temperature, and the step precipitation',
     ),
   )
   assert.equal(f024.find((range) => range.variable === 'APCP').forecast, '18-24 hour acc fcst')
-  assert.equal(aigfsLeadHours().length, 64)
+  assert.equal(aigfsLeadHours().length, 40)
   assert.equal(aigfsLeadHours()[0], 6)
-  assert.equal(aigfsLeadHours().at(-1), 384)
+  assert.equal(aigfsLeadHours().at(-1), 240)
   assert.match(aigfsFileUrl({ ymd: '20261214', hh: '06' }, 6, AIGFS_HOSTS[0].url), /aigfs\.t06z\.sfc\.f006\.grib2$/)
 })
 
@@ -90,10 +90,10 @@ test('a NOMADS 429 switches the run to AWS and does not call Open-Meteo', async 
     leadHours: [6, 12],
     fetchIndex: async (url) => {
       urls.push(url)
-      if (url.includes('nomads.ncep.noaa.gov') && !url.includes('f384')) {
+      if (url.includes('nomads.ncep.noaa.gov') && !url.includes('f240')) {
         throw Object.assign(new Error('HTTP 429'), { status: 429 })
       }
-      if (url.includes('nomads.ncep.noaa.gov') && url.includes('f384')) return IDX
+      if (url.includes('nomads.ncep.noaa.gov') && url.includes('f240')) return IDX
       if (url.includes('noaa-nws-graphcastgfs-pds')) return IDX
       throw new Error(`unexpected ${url}`)
     },
@@ -249,6 +249,35 @@ test('both GRIB hosts failing uses Open-Meteo ncep_aigfs025 once, and a fresh co
   })
   assert.equal(kept.unchanged, true)
   assert.equal(calls.length, 1)
+})
+
+test('AIGFS publishes a partial run at 24 hours and at 72 hours', async () => {
+  const partials = []
+  const leadHours = []
+  for (let hour = 6; hour <= 78; hour += 6) leadHours.push(hour)
+  const fetched = await ingestAigfsRun([{ id: 'nwac:43', lat: 90, lon: 0 }], {
+    now: Date.parse('2026-12-14T14:00:00Z'),
+    leadHours,
+    onPartial: (record) => partials.push(record),
+    fetchIndex: async () => IDX,
+    fetchRange: async () => Buffer.from('GRIB'),
+    decodeGrib: () => [
+      message({ category: 0, parameter: 0, levelType: 103, level: 2, template: 0 }, 270),
+      message({ category: 2, parameter: 2, levelType: 103, level: 10, template: 0 }, 1),
+      message({ category: 2, parameter: 3, levelType: 103, level: 10, template: 0 }, 0),
+      message({ category: 1, parameter: 8, rangeHours: 6, template: 8 }, 25.4),
+    ],
+    fetchOpenMeteo: async () => {
+      throw new Error('Open-Meteo should not be called')
+    },
+  })
+  assert.deepEqual(
+    partials.map((record) => record.hoursReceived),
+    [4, 12],
+  )
+  assert.equal(partials.every((record) => record.partial), true)
+  assert.equal(fetched.partial, false)
+  assert.equal(fetched.hoursReceived, leadHours.length)
 })
 
 test('graphcast025 is the fourth model and via=ecmwf does not route it through ECMWF', () => {

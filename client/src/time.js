@@ -147,11 +147,21 @@ export function nightIntervals(lat, lon, t0, t1) {
 
 function tickLabel(mark, range) {
   const parts = pacificParts(mark.t)
+  if (mark.hour !== 0 && mark.hour !== 12) {
+    const hour = parts.hour % 12 || 12
+    return `${hour}${parts.hour < 12 ? 'a' : 'p'}`
+  }
   if (mark.hour === 12) return '12p'
   const weekday = new Intl.DateTimeFormat('en-US', { timeZone: PACIFIC, weekday: 'short' }).format(new Date(mark.t))
-  if (range === '24h' || range === '3d') return `${weekday} 12a`
+  if (range === '24h' || range === '3d' || mark.zoomed) return `${weekday} 12a`
   const month = new Intl.DateTimeFormat('en-US', { timeZone: PACIFIC, month: 'short' }).format(new Date(mark.t))
   return `${month} ${parts.day}`
+}
+
+function zoomStepHours(spanHours) {
+  if (spanHours <= 18) return 3
+  if (spanHours <= 36) return 6
+  return 12
 }
 
 // Vertical gridlines every 12 hours on Pacific midnight and noon. Labels stay
@@ -161,20 +171,33 @@ export function timeAxisMarks(t0, t1, { range = '7d', plotWidth = 640 } = {}) {
   if (!(t1 > t0)) return []
   const first = pacificParts(t0 - DAY_MS)
   let cursor = { year: first.year, month: first.month, day: first.day }
+  const spanHours = (t1 - t0) / HOUR_MS
+  const stepHours = zoomStepHours(spanHours)
+  const hours = stepHours === 12 ? [0, 12] : Array.from({ length: 24 / stepHours }, (_, index) => index * stepHours)
   const marks = []
   for (let guard = 0; guard < 80; guard += 1) {
-    for (const hour of [0, 12]) {
+    for (const hour of hours) {
       const t = pacificWallTime(cursor.year, cursor.month, cursor.day, hour)
-      if (t >= t0 && t <= t1) marks.push({ t, hour, label: null, anchor: 'middle', thin: false })
+      if (t >= t0 && t <= t1) marks.push({ t, hour, label: null, anchor: 'middle', thin: false, zoomed: stepHours < 12 })
     }
     const next = addPacificDays(cursor.year, cursor.month, cursor.day, 1)
     const nextMidnight = pacificWallTime(next.year, next.month, next.day, 0)
     cursor = next
     if (nextMidnight > t1 + HOUR_MS) break
   }
-  const spanHours = (t1 - t0) / HOUR_MS
   const narrow = plotWidth < 420
   const minPx = narrow ? 56 : 52
+  if (stepHours < 12) {
+    const pxPerStep = plotWidth / Math.max(1, spanHours / stepHours)
+    let stride = 1
+    while (pxPerStep * stride < minPx && stride < 8) stride += 1
+    marks.forEach((mark, index) => {
+      if (index % stride !== 0 && mark.hour !== 0) return
+      mark.label = tickLabel(mark, range)
+      mark.thin = narrow
+    })
+    return marks
+  }
   const pxPer12 = plotWidth / Math.max(1, spanHours / 12)
   // 7d and 14d axes are 14 and 28 days. A 3-day chart that is two-up is too
   // narrow for both midnight and noon text, so it keeps midnight labels.

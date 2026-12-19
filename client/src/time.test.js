@@ -33,6 +33,14 @@ describe('Pacific 12-hour axis', () => {
     expect(wide.some((mark) => mark.hour === 0 && mark.label)).toBe(true)
   })
 
+  it('uses 6-hour ticks once a zoomed window is a day and a half', () => {
+    const t0 = pacificWallTime(2026, 12, 14, 0)
+    const marks = timeAxisMarks(t0, t0 + 24 * HOUR, { range: '7d', plotWidth: 800 })
+    expect(marks.some((mark) => mark.hour === 6)).toBe(true)
+    expect(marks.some((mark) => mark.hour === 18)).toBe(true)
+    expect(marks.some((mark) => mark.label === '6a' || mark.label === '6p')).toBe(true)
+  })
+
   it('keeps 12-hour gridlines on a 14-day axis and labels midnights only', () => {
     const t0 = pacificWallTime(2026, 12, 1, 8)
     const marks = timeAxisMarks(t0, t0 + 28 * 24 * HOUR, { range: '14d', plotWidth: 900 })

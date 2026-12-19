@@ -1,4 +1,4 @@
-import { createElement } from 'react'
+import { createElement, useState } from 'react'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 import { TimeChart, chartTipText, nearestChartPoint } from './Charts'
@@ -343,5 +343,42 @@ describe('new snow chart', () => {
     const night = document.querySelector('.night')
     const nowLine = document.querySelector('.now-marker')
     expect(night.compareDocumentPosition(nowLine) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('zooms with ctrl-wheel and shows Reset zoom only while zoomed', () => {
+    class Observer {
+      observe() {}
+      disconnect() {}
+    }
+    globalThis.ResizeObserver = Observer
+    const t0 = Date.parse('2026-12-14T08:00:00Z')
+    const hour = 60 * 60 * 1000
+    const full = { t0, t1: t0 + 48 * hour }
+    function Harness() {
+      const [domain, setDomain] = useState(full)
+      return createElement(TimeChart, {
+        points: [
+          { t: t0, tempF: 20 },
+          { t: t0 + 24 * hour, tempF: 40 },
+          { t: t0 + 48 * hour, tempF: 22 },
+        ],
+        domain,
+        fullDomain: full,
+        onDomainChange: setDomain,
+        range: '24h',
+        yLabel: '°F',
+        series: [{ key: 'tempF', color: '#f0a090', label: 'Temp' }],
+      })
+    }
+    render(createElement(Harness))
+    expect(screen.queryByRole('button', { name: 'Reset zoom' })).toBeNull()
+    const svg = document.querySelector('svg')
+    svg.getBoundingClientRect = () => ({ left: 0, width: 640, top: 0, height: 176, right: 640, bottom: 176 })
+    fireEvent.wheel(svg, { ctrlKey: true, deltaY: -80, clientX: 320 })
+    expect(screen.getByRole('button', { name: 'Reset zoom' })).toBeTruthy()
+    expect(Number(svg.getAttribute('data-t1')) - Number(svg.getAttribute('data-t0'))).toBeLessThan(48 * hour)
+    fireEvent.click(screen.getByRole('button', { name: 'Reset zoom' }))
+    expect(screen.queryByRole('button', { name: 'Reset zoom' })).toBeNull()
+    expect(Number(document.querySelector('svg').getAttribute('data-t0'))).toBe(full.t0)
   })
 })

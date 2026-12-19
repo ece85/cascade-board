@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import AvalancheSection, { PlotSummary } from './Avalanche'
 import { TimeChart } from './Charts'
 import { METRICS, RANGES, chartDomain, clipPlot, fmtNum, fmtWhen, matchesQuery, withForecast } from './format'
@@ -74,11 +74,24 @@ function StationPlot({ station, row, forecastRow, forecastLoading, avalanche, me
   const place = station || row
   const ready = row && row.hours === range.hours
   const now = Date.now()
-  const domain = chartDomain(now, range.hours)
+  const fullDomain = chartDomain(now, range.hours)
+  const [zoom, setZoom] = useState(null)
+  useEffect(() => {
+    setZoom(null)
+  }, [range.id])
+  const domain = zoom || fullDomain
   const points =
     ready && !row.error
       ? clipPlot(applyForecastAccum(withForecast(row.points, forecastRow?.points, now), forecastRow?.points, now), domain.t0, domain.t1)
       : []
+  const chartZoom = {
+    domain,
+    fullDomain,
+    onDomainChange: (next) => {
+      if (!next || next.t1 - next.t0 >= fullDomain.t1 - fullDomain.t0 - 1000) setZoom(null)
+      else setZoom(next)
+    },
+  }
   const totals = forecastRow?.totals
   const depthPoint = [...(row?.points || [])].reverse().find((point) => !point.forecast && point.depthIn != null)
   const outlook = skiOutlook({
@@ -152,6 +165,8 @@ function StationPlot({ station, row, forecastRow, forecastLoading, avalanche, me
               range={range.id}
               now={now}
               domain={domain}
+              fullDomain={fullDomain}
+              onDomainChange={chartZoom.onDomainChange}
               lat={chartPlace.lat}
               lon={chartPlace.lon}
               kind={NEW_SNOW_CHART.kind}
@@ -165,7 +180,7 @@ function StationPlot({ station, row, forecastRow, forecastLoading, avalanche, me
         )}
         {metrics.includes('depth') && (
           <ChartBlock title="Snow depth">
-            <TimeChart points={points} range={range.id} now={now} domain={domain} lat={chartPlace.lat} lon={chartPlace.lon} yLabel="inches" series={[{ key: 'depthIn', color: '#8fd4ef', label: 'Depth' }]} />
+            <TimeChart points={points} range={range.id} now={now} domain={domain} fullDomain={fullDomain} onDomainChange={chartZoom.onDomainChange} lat={chartPlace.lat} lon={chartPlace.lon} yLabel="inches" series={[{ key: 'depthIn', color: '#8fd4ef', label: 'Depth' }]} />
           </ChartBlock>
         )}
         {metrics.includes('precip') && (
@@ -175,6 +190,8 @@ function StationPlot({ station, row, forecastRow, forecastLoading, avalanche, me
               range={range.id}
               now={now}
               domain={domain}
+              fullDomain={fullDomain}
+              onDomainChange={chartZoom.onDomainChange}
               lat={chartPlace.lat}
               lon={chartPlace.lon}
               yLabel="inches"
@@ -185,7 +202,7 @@ function StationPlot({ station, row, forecastRow, forecastLoading, avalanche, me
         )}
         {metrics.includes('temp') && (
           <ChartBlock title="Temperature">
-            <TimeChart points={points} range={range.id} now={now} domain={domain} lat={chartPlace.lat} lon={chartPlace.lon} yLabel="°F" series={[{ key: 'tempF', color: '#f0a090', label: 'Temp' }]} />
+            <TimeChart points={points} range={range.id} now={now} domain={domain} fullDomain={fullDomain} onDomainChange={chartZoom.onDomainChange} lat={chartPlace.lat} lon={chartPlace.lon} yLabel="°F" series={[{ key: 'tempF', color: '#f0a090', label: 'Temp' }]} />
           </ChartBlock>
         )}
         {metrics.includes('wind') && (
@@ -195,6 +212,8 @@ function StationPlot({ station, row, forecastRow, forecastLoading, avalanche, me
               range={range.id}
               now={now}
               domain={domain}
+              fullDomain={fullDomain}
+              onDomainChange={chartZoom.onDomainChange}
               lat={chartPlace.lat}
               lon={chartPlace.lon}
               yLabel="mph"
@@ -213,6 +232,8 @@ function StationPlot({ station, row, forecastRow, forecastLoading, avalanche, me
               range={range.id}
               now={now}
               domain={domain}
+              fullDomain={fullDomain}
+              onDomainChange={chartZoom.onDomainChange}
               lat={chartPlace.lat}
               lon={chartPlace.lon}
               kind="dot"
@@ -232,6 +253,8 @@ function StationPlot({ station, row, forecastRow, forecastLoading, avalanche, me
               range={range.id}
               now={now}
               domain={domain}
+              fullDomain={fullDomain}
+              onDomainChange={chartZoom.onDomainChange}
               lat={chartPlace.lat}
               lon={chartPlace.lon}
               yLabel="feet"
@@ -242,7 +265,7 @@ function StationPlot({ station, row, forecastRow, forecastLoading, avalanche, me
         {metrics.includes('swe') && (
           <ChartBlock title="Snow water equivalent">
             {row.source === 'snotel' ? (
-              <TimeChart points={points} range={range.id} now={now} domain={domain} lat={chartPlace.lat} lon={chartPlace.lon} yLabel="inches" series={[{ key: 'sweIn', color: '#8ed7b0', label: 'SWE' }]} />
+              <TimeChart points={points} range={range.id} now={now} domain={domain} fullDomain={fullDomain} onDomainChange={chartZoom.onDomainChange} lat={chartPlace.lat} lon={chartPlace.lon} yLabel="inches" series={[{ key: 'sweIn', color: '#8ed7b0', label: 'SWE' }]} />
             ) : (
               <p className="chart-empty">SWE is reported by SNOTEL. This NWAC station does not have it.</p>
             )}

@@ -14,11 +14,12 @@ import { fetchOpenMeteo as fetchOpenMeteoReal } from './openmeteo.js'
 // graphcastgfs NOMADS tree returns 403, and noaa-nws-graphcastgfs-pds has no
 // current graphcast.YYYYMMDD objects). The operational successor on that
 // same bucket is AIGFS v1.1: GraphCast fine-tuned on GDAS, global 0.25°,
-// 6-hourly out to 16 days. Surface files are aigfs.tCCz.sfc.fFFF.grib2.
+// 6-hourly out to 10 days. Surface files are aigfs.tCCz.sfc.fFFF.grib2.
 
 export const AIGFS_MODEL_ID = 'graphcast025'
 export const AIGFS_OPEN_METEO_MODEL = 'ncep_aigfs025'
-export const AIGFS_HORIZON_HOURS = 384
+export const AIGFS_HORIZON_HOURS = 240
+export const AIGFS_PARTIAL_HOURS = [24, 72]
 export const AIGFS_FIELD_NOTE = 'no gusts or freezing level'
 export const AIGFS_SNOW_NOTE =
   'Snow is 10:1 from precipitation while 2 m temperature is at or below freezing. AIGFS does not publish categorical snow, gusts, or a freezing level, so gust and freezing-level series stay empty.'
@@ -175,7 +176,7 @@ function freshOpenMeteo(previous, now) {
   return now - fetchedAt < OPEN_METEO_RETRY_MS
 }
 
-async function downloadCycle(cycle, stations, { fetchIndex, fetchRange, decode, leadHours, minHours, sampleHour, stepsFromSamples }) {
+async function downloadCycle(cycle, stations, { fetchIndex, fetchRange, decode, leadHours, minHours, sampleHour, stepsFromSamples, onPartial }) {
   const state = { hostIndex: cycle.hostIndex, sourceLabel: AIGFS_HOSTS[cycle.hostIndex].label }
   const samples = new Map(stations.map((station) => [station.id, []]))
   let grid = null
@@ -231,7 +232,36 @@ async function downloadCycle(cycle, stations, { fetchIndex, fetchRange, decode, 
     if (received % 8 === 0) {
       console.log(`AIGFS ${cycle.ymd} ${cycle.hh}Z ${received}/${leadHours.length} hours via ${state.sourceLabel}`)
     }
+    publishPartial(hour)
     return true
+  }
+
+  const published = new Set()
+  const publishPartial = (hour) => {
+    const mark = AIGFS_PARTIAL_HOURS.find((item) => hour >= item && !published.has(item))
+    if (!mark || received < 4 || typeof onPartial !== 'function') return
+    published.add(mark)
+    const byId = {}
+    for (const station of stations) {
+      byId[station.id] = stepsFromSamples(aigfsSamplesToCumulative(samples.get(station.id)), cycle.runTime)
+    }
+    try {
+      onPartial({
+        unchanged: false,
+        partial: true,
+        sourceLabel: state.sourceLabel,
+        source: `${state.sourceLabel} aigfs.tCCz.sfc.fFFF.grib2`,
+        snowNote: AIGFS_SNOW_NOTE,
+        snowRatio: 10,
+        fieldNote: AIGFS_FIELD_NOTE,
+        runTime: cycle.runTime,
+        hoursReceived: received,
+        stations: byId,
+      })
+      console.log(`AIGFS ${cycle.ymd} ${cycle.hh}Z partial through ${mark}h, ${received}/${leadHours.length} hours`)
+    } catch (error) {
+      console.warn(`AIGFS partial publish failed: ${error.message}`)
+    }
   }
 
   for (const hour of leadHours) {
@@ -264,6 +294,7 @@ async function downloadCycle(cycle, stations, { fetchIndex, fetchRange, decode, 
     fieldNote: AIGFS_FIELD_NOTE,
     runTime: cycle.runTime,
     hoursReceived: received,
+    partial: false,
     stations: byId,
   }
 }
@@ -283,7 +314,13 @@ export async function ingestAigfsRun(stations, options = {}) {
 
   const cycle = await findCompleteCycle(now, fetchIndex)
   const gribLabels = new Set(AIGFS_HOSTS.map((host) => host.label))
-  if (cycle && previous?.runTime === cycle.runTime && gribLabels.has(previous.sourceLabel) && hasForecastData(previous)) {
+  if (
+    cycle &&
+    previous?.runTime === cycle.runTime &&
+    gribLabels.has(previous.sourceLabel) &&
+    hasForecastData(previous) &&
+    !previous.partial
+  ) {
     return { unchanged: true }
   }
 
@@ -297,6 +334,7 @@ export async function ingestAigfsRun(stations, options = {}) {
         minHours,
         sampleHour: tools.sampleHour,
         stepsFromSamples: tools.stepsFromSamples,
+        onPartial: options.onPartial,
       })
     } catch (error) {
       console.warn(`AIGFS GRIB failed (${error.message}); trying Open-Meteo ${AIGFS_OPEN_METEO_MODEL}`)

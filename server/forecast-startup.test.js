@@ -1,10 +1,44 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import test from 'node:test'
-import { coordinateWarmStart, forecastHealth, noteForecastResult } from './forecast.js'
+import { coordinateWarmStart, createWarmQueue, forecastHealth, noteForecastResult, warmStartOrder } from './forecast.js'
 import { retainForecast } from './forecast-keep.js'
 
 const IDS = ['gfs_pgrb2_0p25', 'ecmwf_ifs025', 'ecmwf_aifs025_single', 'graphcast025']
+
+test('warm start gives the requested model the first slot and starts the rest after its window', async () => {
+  assert.deepEqual(warmStartOrder('ecmwf_ifs025', IDS), [
+    'ecmwf_ifs025',
+    'gfs_pgrb2_0p25',
+    'ecmwf_aifs025_single',
+    'graphcast025',
+  ])
+  const started = []
+  const holds = new Map()
+  const queue = createWarmQueue({
+    models: IDS,
+    run: (id) =>
+      new Promise((resolve) => {
+        started.push(id)
+        holds.set(id, resolve)
+      }),
+  })
+  queue.start('gfs_pgrb2_0p25')
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  assert.deepEqual(started, ['gfs_pgrb2_0p25'])
+  queue.noteWindow('gfs_pgrb2_0p25')
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  assert.deepEqual(started, ['gfs_pgrb2_0p25', 'ecmwf_ifs025'])
+  queue.prioritize('graphcast025')
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  assert.equal(started.includes('graphcast025'), false)
+  holds.get('ecmwf_ifs025')()
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  assert.equal(started.at(-1), 'graphcast025')
+  for (const id of IDS) holds.get(id)?.()
+  await new Promise((resolve) => setTimeout(resolve, 30))
+  assert.deepEqual([...started].sort(), [...IDS].sort())
+})
 
 test('warm start runs all four models without one blocking the others', async () => {
   const started = []
