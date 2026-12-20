@@ -41,22 +41,42 @@ export function snowLinesFor(row) {
   return lines
 }
 
+export const FORECAST_ACCUM_OVERLAY = {
+  key: 'forecastAccumIn',
+  addKey: 'forecastAddIn',
+  tempKey: 'tempF',
+  forecastTemps: true,
+  color: PRECIP_SNOW_COLORS.freezing,
+  scale: PRECIP_SNOW_SCALE,
+  label: 'Forecast accumulated',
+  yLabel: 'Forecast accumulated',
+  min: 0,
+}
+
+// SNOTEL snow plots keep the hourly new-snow bars. The forecast accumulation
+// stays on the right-hand axis because those bars use their own inch scale.
 export const NEW_SNOW_CHART = {
   kind: 'bar',
   yLabel: 'inches',
   min: 0,
   series: [{ key: 'newSnowIn', estKey: 'newSnowEst', color: '#d5e38a', estColor: '#e0a45a', label: 'New snow' }],
-  lines: [PRECIP_SNOW_LINE],
-  overlay: {
-    key: 'forecastAccumIn',
-    tempKey: 'tempF',
-    forecastTemps: true,
-    color: PRECIP_SNOW_COLORS.freezing,
-    scale: PRECIP_SNOW_SCALE,
-    label: 'Forecast accumulated',
-    yLabel: 'Forecast accumulated',
+  lines: [],
+  overlay: { ...FORECAST_ACCUM_OVERLAY, axis: 'right' },
+}
+
+// NWAC snow plots drop the instantaneous hourly bars. Observed 10:1 totals and
+// the forecast accumulation share the left axis, so the forecast line can
+// continue from the primary observed total.
+export function snowChartFor(row) {
+  if (row?.source !== 'nwac') return NEW_SNOW_CHART
+  return {
+    kind: 'line',
+    yLabel: 'inches',
     min: 0,
-  },
+    series: [],
+    lines: snowLinesFor(row).map((line) => ({ ...line, axis: 'left' })),
+    overlay: { ...FORECAST_ACCUM_OVERLAY, axis: 'left', yLabel: 'inches' },
+  }
 }
 
 function ChartBlock({ title, children }) {
@@ -82,8 +102,17 @@ function StationPlot({ station, row, forecastRow, forecastLoading, avalanche, me
   const domain = zoom || fullDomain
   const points =
     ready && !row.error
-      ? clipPlot(applyForecastAccum(withForecast(row.points, forecastRow?.points, now), forecastRow?.points, now), domain.t0, domain.t1)
+      ? clipPlot(
+          applyForecastAccum(
+            clipPlot(withForecast(row.points, forecastRow?.points, now), domain.t0, domain.t1),
+            forecastRow?.points,
+            now,
+          ),
+          domain.t0,
+          domain.t1,
+        )
       : []
+  const snowChart = snowChartFor(row)
   const chartZoom = {
     domain,
     fullDomain,
@@ -159,7 +188,7 @@ function StationPlot({ station, row, forecastRow, forecastLoading, avalanche, me
       ))}
       <div className="chart-grid">
         {metrics.includes('newsnow') && (
-          <ChartBlock title="New snow per hour">
+          <ChartBlock title={row?.source === 'nwac' ? 'Accumulated snow' : 'New snow per hour'}>
             <TimeChart
               points={points}
               range={range.id}
@@ -169,12 +198,12 @@ function StationPlot({ station, row, forecastRow, forecastLoading, avalanche, me
               onDomainChange={chartZoom.onDomainChange}
               lat={chartPlace.lat}
               lon={chartPlace.lon}
-              kind={NEW_SNOW_CHART.kind}
-              yLabel={NEW_SNOW_CHART.yLabel}
-              min={NEW_SNOW_CHART.min}
-              series={NEW_SNOW_CHART.series}
-              lines={snowLinesFor(row)}
-              overlay={NEW_SNOW_CHART.overlay}
+              kind={snowChart.kind}
+              yLabel={snowChart.yLabel}
+              min={snowChart.min}
+              series={snowChart.series}
+              lines={snowChart.lines}
+              overlay={snowChart.overlay}
             />
           </ChartBlock>
         )}

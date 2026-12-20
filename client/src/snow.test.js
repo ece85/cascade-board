@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { accumulateSnow, applyForecastAccum, forecastAccumSeries, forecastTempAt, FORECAST_WINDOWS, HOUR_MS } from './snow'
+import { accumulateSnow, applyForecastAccum, forecastAccumSeries, forecastTempAt, observedAccumAnchor, FORECAST_WINDOWS, HOUR_MS } from './snow'
 import { withForecast } from './format'
 
 function hourlySteps(now, hours, snowAt) {
@@ -79,5 +79,53 @@ describe('forecast accumulated snow', () => {
     expect(warm.tempF).toBe(41)
     expect(warm.forecastAccumIn).toBeCloseTo(2)
     expect(merged.find((point) => point.t === now + 6 * HOUR_MS).forecastAccumIn).toBeCloseTo(2)
+  })
+
+  it('anchors the forecast line to the primary observed total and ignores the upper line', () => {
+    const steps = hourlySteps(now, 6, () => 0.5)
+    const points = applyForecastAccum(
+      [
+        { t: now - HOUR_MS, precipSnowCumIn: 8, precipSnowUpperCumIn: 20 },
+        { t: now, precipSnowCumIn: 11.5, precipSnowUpperCumIn: 24 },
+      ],
+      steps,
+      now,
+    )
+    expect(observedAccumAnchor(points)).toEqual({ t: now, y: 11.5 })
+    expect(points.find((point) => point.t === now)).toMatchObject({ forecastAccumIn: 11.5, forecastAddIn: 0 })
+    const later = points.find((point) => point.t === now + 4 * HOUR_MS)
+    expect(later.forecastAddIn).toBeCloseTo(2)
+    expect(later.forecastAccumIn).toBeCloseTo(13.5)
+    expect(points.find((point) => point.t === now - HOUR_MS).forecastAccumIn).toBeNull()
+  })
+
+  it('starts the forecast line at the last observed sample when telemetry ends before now', () => {
+    const steps = hourlySteps(now, 3, () => 1)
+    const end = now - 2 * HOUR_MS
+    const points = applyForecastAccum(
+      [
+        { t: end - HOUR_MS, precipSnowCumIn: 3 },
+        { t: end, precipSnowCumIn: 4.2 },
+        { t: now, tempF: 28 },
+      ],
+      steps,
+      now,
+    )
+    expect(points.find((point) => point.t === end)).toMatchObject({ forecastAccumIn: 4.2, forecastAddIn: 0 })
+    expect(points.find((point) => point.t === now)).toMatchObject({ forecastAccumIn: 4.2, forecastAddIn: 0 })
+    expect(points.find((point) => point.t === now + HOUR_MS).forecastAccumIn).toBeCloseTo(5.2)
+  })
+
+  it('anchors at 0 when observed accumulation is missing or ends at 0, including SNOTEL', () => {
+    const steps = hourlySteps(now, 2, () => 0.4)
+    const missing = applyForecastAccum([{ t: now, newSnowIn: 0.3 }], steps, now)
+    expect(observedAccumAnchor(missing)).toEqual({ t: null, y: 0 })
+    expect(missing.find((point) => point.t === now).forecastAccumIn).toBe(0)
+    expect(missing.find((point) => point.t === now + HOUR_MS).forecastAccumIn).toBeCloseTo(0.4)
+
+    const zero = applyForecastAccum([{ t: now - HOUR_MS, precipSnowCumIn: 0 }, { t: now, precipSnowCumIn: 0 }], steps, now)
+    expect(zero.find((point) => point.t === now).forecastAccumIn).toBe(0)
+    expect(zero.find((point) => point.t === now + 2 * HOUR_MS).forecastAddIn).toBeCloseTo(0.8)
+    expect(zero.find((point) => point.t === now + 2 * HOUR_MS).forecastAccumIn).toBeCloseTo(0.8)
   })
 })

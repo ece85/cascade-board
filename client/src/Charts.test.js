@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 import { TimeChart, chartTipText, nearestChartPoint } from './Charts'
 import { chartDomain } from './format'
-import { NEW_SNOW_CHART, snowLinesFor } from './PlotsView'
+import { NEW_SNOW_CHART, snowChartFor, snowLinesFor } from './PlotsView'
 import { PRECIP_SNOW_COLORS, PRECIP_SNOW_SCALE } from './snow-color'
 import { pacificWallTime } from './time'
 
@@ -70,24 +70,27 @@ describe('new snow chart', () => {
       disconnect() {}
     }
     globalThis.ResizeObserver = Observer
+    const chart = snowChartFor({ source: 'nwac', points: [{ precipSnowIn: 0 }] })
+    expect(chart.series).toEqual([])
+    expect(chart.overlay.axis).toBe('left')
     const points = [
       { t: Date.parse('2026-12-10T20:00:00Z'), newSnowIn: 0.2, precipSnowIn: 0, precipSnowCumIn: 0, forecastAccumIn: null },
       { t: Date.parse('2026-12-10T21:00:00Z'), newSnowIn: 0.2, precipSnowIn: 1.1, precipSnowCumIn: 1.1, forecastAccumIn: null },
-      { t: Date.parse('2026-12-10T22:00:00Z'), newSnowIn: 0, precipSnowIn: null, precipSnowCumIn: 1.1, forecastAccumIn: null },
-      { t: Date.parse('2026-12-11T00:00:00Z'), newSnowIn: 0.4, forecast: true, forecastAccumIn: 2.5 },
+      { t: Date.parse('2026-12-10T22:00:00Z'), newSnowIn: 0, precipSnowIn: null, precipSnowCumIn: 1.1, forecastAccumIn: 1.1, forecastAddIn: 0 },
+      { t: Date.parse('2026-12-11T00:00:00Z'), newSnowIn: 0.4, forecast: true, forecastAccumIn: 3.6, forecastAddIn: 2.5 },
     ]
-    const big = points.map((point, index) => (index === points.length - 1 ? { ...point, forecastAccumIn: 12 } : point))
+    const big = points.map((point, index) => (index === points.length - 1 ? { ...point, forecastAccumIn: 13.1, forecastAddIn: 12 } : point))
     big[1] = { ...big[1], precipSnowCumIn: 12 }
     render(
       createElement(TimeChart, {
         points: big,
         now: points[2].t,
-        kind: NEW_SNOW_CHART.kind,
-        yLabel: NEW_SNOW_CHART.yLabel,
-        min: NEW_SNOW_CHART.min,
-        series: NEW_SNOW_CHART.series,
-        lines: NEW_SNOW_CHART.lines,
-        overlay: NEW_SNOW_CHART.overlay,
+        kind: chart.kind,
+        yLabel: chart.yLabel,
+        min: chart.min,
+        series: chart.series,
+        lines: chart.lines,
+        overlay: chart.overlay,
       }),
     )
     const path = document.querySelector('path[data-series="precipSnowCumIn"]')
@@ -95,14 +98,19 @@ describe('new snow chart', () => {
     expect(path.getAttribute('stroke')).toMatch(/^url\(#precip-snow-/)
     expect(path.getAttribute('d')).toMatch(/^M/)
     expect(document.querySelectorAll('linearGradient stop').length).toBeGreaterThan(1)
-    expect(screen.getByText('Accumulated')).toBeTruthy()
-    const ticks = [...document.querySelectorAll('.tick-overlay')].map((node) => Number(node.textContent))
-    expect(Math.max(...ticks)).toBeGreaterThanOrEqual(12)
+    expect(document.querySelector('rect')).toBeNull()
+    expect(screen.queryByText('New snow')).toBeNull()
+    expect(screen.queryByText('Accumulated')).toBeNull()
+    expect(document.querySelector('.tick-overlay')).toBeNull()
+    const ticks = [...document.querySelectorAll('svg .tick')].map((node) => Number(node.textContent)).filter((value) => Number.isFinite(value))
+    expect(ticks.length).toBeGreaterThan(1)
+    expect(Math.max(...ticks)).toBeGreaterThanOrEqual(10)
     const toggle = screen.getByRole('button', { name: /Snow from precip \(10:1\), cumulative/ })
     expect(toggle.getAttribute('aria-pressed')).toBe('true')
-    const right = [NEW_SNOW_CHART.overlay, ...NEW_SNOW_CHART.lines]
-    expect(chartTipText(big[1], NEW_SNOW_CHART.series, right, '24h')).toMatch(/Snow from precip \(10:1\), cumulative 12 · this hour 1\.1/)
-    expect(chartTipText(points[2], NEW_SNOW_CHART.series, right, '24h')).toMatch(/this hour —/)
+    expect(chartTipText(big[1], chart.series, [...chart.lines, chart.overlay], '24h')).toMatch(/Snow from precip \(10:1\), cumulative 12 · this hour 1\.1/)
+    expect(chartTipText(big[1], chart.series, [...chart.lines, chart.overlay], '24h')).not.toMatch(/New snow/)
+    expect(chartTipText(points[2], chart.series, [...chart.lines, chart.overlay], '24h')).toMatch(/this hour —/)
+    expect(chartTipText(big[3], chart.series, chart.overlay, '24h')).toMatch(/Forecast accumulated 13\.1 · forecast \+12/)
     fireEvent.click(toggle)
     expect(toggle.getAttribute('aria-pressed')).toBe('false')
     expect(document.querySelector('path[data-series="precipSnowCumIn"]')).toBeNull()
@@ -120,6 +128,7 @@ describe('new snow chart', () => {
     const t0 = Date.parse('2026-12-16T12:00:00Z')
     const hour = 60 * 60 * 1000
     const temps = [15, 32, 33, 41, null]
+    const chart = snowChartFor({ source: 'nwac', points: [{ precipSnowIn: 0 }] })
     const points = temps.map((tempF, index) => ({
       t: t0 + index * hour,
       tempF,
@@ -127,17 +136,17 @@ describe('new snow chart', () => {
       precipSnowIn: 0,
       precipSnowCumIn: 4,
     }))
-    points.push({ t: t0 + 5 * hour, forecast: true, newSnowIn: 0.2, forecastAccumIn: 1 })
+    points.push({ t: t0 + 5 * hour, forecast: true, tempF: 22, newSnowIn: 0.2, forecastAccumIn: 5, forecastAddIn: 1 })
     render(
       createElement(TimeChart, {
         points,
         now: t0 + 4 * hour,
-        kind: NEW_SNOW_CHART.kind,
-        yLabel: NEW_SNOW_CHART.yLabel,
-        min: NEW_SNOW_CHART.min,
-        series: NEW_SNOW_CHART.series,
-        lines: NEW_SNOW_CHART.lines,
-        overlay: NEW_SNOW_CHART.overlay,
+        kind: chart.kind,
+        yLabel: chart.yLabel,
+        min: chart.min,
+        series: chart.series,
+        lines: chart.lines,
+        overlay: chart.overlay,
       }),
     )
     const path = document.querySelector('path[data-series="precipSnowCumIn"]')
@@ -215,11 +224,13 @@ describe('new snow chart', () => {
       upperSnow: { name: 'Mt. Hood Meadows - Blue', elevationFt: 6540, stid: '42' },
       points: [{ precipSnowUpperIn: 2 }],
     }
-    const lines = snowLinesFor(row)
+    const chart = snowChartFor(row)
+    const lines = chart.lines
     expect(lines.map((item) => item.key)).toEqual(['precipSnowCumIn', 'precipSnowUpperCumIn'])
     expect(lines[1].dash).toBe(true)
     expect(lines[1].label).toBe('Upper sensor (Mt. Hood Meadows - Blue, 6,540 ft)')
     expect(snowLinesFor({ source: 'nwac', points: [{ precipSnowIn: 0 }] })).toHaveLength(1)
+    expect(snowChartFor({ source: 'snotel', upperSnow: row.upperSnow, points: row.points }).series.map((item) => item.key)).toEqual(['newSnowIn'])
     expect(snowLinesFor({ source: 'snotel', upperSnow: row.upperSnow, points: row.points })).toEqual([])
     const t0 = Date.parse('2026-12-16T18:00:00Z')
     const hour = 60 * 60 * 1000
@@ -237,12 +248,12 @@ describe('new snow chart', () => {
       createElement(TimeChart, {
         points,
         now: t0 + hour,
-        kind: NEW_SNOW_CHART.kind,
-        yLabel: NEW_SNOW_CHART.yLabel,
-        min: NEW_SNOW_CHART.min,
-        series: NEW_SNOW_CHART.series,
+        kind: chart.kind,
+        yLabel: chart.yLabel,
+        min: chart.min,
+        series: chart.series,
         lines,
-        overlay: NEW_SNOW_CHART.overlay,
+        overlay: chart.overlay,
       }),
     )
     const base = document.querySelector('path[data-series="precipSnowCumIn"]')
@@ -253,8 +264,9 @@ describe('new snow chart', () => {
     expect(upper.getAttribute('stroke')).not.toBe(base.getAttribute('stroke'))
     expect(upper.getAttribute('stroke-dasharray')).toBe('7 4')
     expect(document.querySelectorAll('linearGradient').length).toBe(2)
-    const ticks = [...document.querySelectorAll('.tick-overlay')].map((node) => Number(node.textContent))
+    const ticks = [...document.querySelectorAll('.tick')].map((node) => Number(node.textContent)).filter((value) => Number.isFinite(value))
     expect(Math.max(...ticks)).toBeGreaterThanOrEqual(12)
+    expect(document.querySelector('.tick-overlay')).toBeNull()
     expect(screen.getByRole('button', { name: /Upper sensor \(Mt\. Hood Meadows - Blue, 6,540 ft\)/ })).toBeTruthy()
     expect(screen.getByText('dashed · same temperature colors')).toBeTruthy()
   })

@@ -158,4 +158,62 @@ describe('collapsible plot panels', () => {
     render(view(light))
     expect(screen.getByTestId('ski-outlook').textContent).toMatch(/No big storms/)
   })
+
+  it('omits NWAC hourly snow bars and keeps SNOTEL hourly snow', () => {
+    class Observer {
+      observe() {}
+      disconnect() {}
+    }
+    globalThis.ResizeObserver = Observer
+    const now = Date.now()
+    const hour = 60 * 60 * 1000
+    const nwac = { ...HOOD, id: 'nwac:43', name: 'Mt Hood Meadows Base', source: 'nwac' }
+    const snotel = { ...SOUTH, source: 'snotel' }
+    render(
+      <PlotsView
+        stations={[nwac, snotel]}
+        selected={[nwac.id, snotel.id]}
+        seriesById={{
+          [nwac.id]: {
+            ...nwac,
+            hours: 168,
+            points: [
+              { t: now - hour, newSnowIn: 1.4, precipSnowIn: 0.6, tempF: 28 },
+              { t: now, newSnowIn: 0.8, precipSnowIn: 0.4, tempF: 27 },
+            ],
+          },
+          [snotel.id]: {
+            ...snotel,
+            hours: 168,
+            points: [{ t: now - hour, newSnowIn: 0.5, newSnowEst: true, tempF: 26 }],
+          },
+        }}
+        forecastById={{
+          [nwac.id]: { totals: { snow24: 2 }, points: [{ t: now + hour, stepMs: hour, snowIn: 1, tempF: 24 }] },
+          [snotel.id]: { totals: { snow24: 2 }, points: [{ t: now + hour, stepMs: hour, snowIn: 1, tempF: 24 }] },
+        }}
+        avalanche={AVALANCHE}
+        open={[nwac.id, snotel.id]}
+        metrics={['newsnow']}
+        range="7d"
+        onToggle={() => {}}
+        onRange={() => {}}
+        onMetrics={() => {}}
+        onOpen={() => {}}
+      />,
+    )
+    const panels = screen.getAllByTestId('plot-panel')
+    const nwacPanel = panels.find((panel) => panel.getAttribute('data-station') === nwac.id)
+    const snotelPanel = panels.find((panel) => panel.getAttribute('data-station') === snotel.id)
+    expect(nwacPanel.textContent).toMatch(/Accumulated snow/)
+    expect(nwacPanel.textContent).not.toMatch(/New snow per hour/)
+    expect(nwacPanel.querySelectorAll('rect').length).toBeGreaterThan(0)
+    expect([...nwacPanel.querySelectorAll('rect')].every((node) => node.getAttribute('data-night') === 'true' || node.classList.contains('night'))).toBe(true)
+    expect(nwacPanel.querySelector('path[data-series="precipSnowCumIn"]')).toBeTruthy()
+    expect(nwacPanel.textContent).not.toMatch(/New snow/)
+    expect(snotelPanel.textContent).toMatch(/New snow per hour/)
+    expect(snotelPanel.textContent).toMatch(/New snow/)
+    expect(snotelPanel.querySelector('path[data-series="precipSnowCumIn"]')).toBeNull()
+    expect(snotelPanel.querySelector('path[data-series="forecastAccumIn"]')).toBeTruthy()
+  })
 })

@@ -68,25 +68,51 @@ export function forecastTempAt(steps, t) {
   return step?.tempF ?? null
 }
 
+// Last observed point of the primary accumulated snow curve. The upper-sensor
+// dashed total is not the anchor. Missing telemetry, or a curve that never
+// appears, leaves the forecast line starting at 0.
+export function observedAccumAnchor(points) {
+  let end = null
+  for (const point of points || []) {
+    if (!point || point.forecast) continue
+    if (point.precipSnowCumIn == null || !Number.isFinite(point.precipSnowCumIn)) continue
+    if (!end || point.t >= end.t) end = point
+  }
+  if (!end) return { t: null, y: 0 }
+  return { t: end.t, y: end.precipSnowCumIn }
+}
+
+function forecastAddition(steps, now, t) {
+  if (!(t > now)) return 0
+  const added = accumulateSnow(steps, now, t - now).value
+  return added == null ? 0 : added
+}
+
 export function applyForecastAccum(points, steps, now) {
   const anchors = forecastAccumSeries(steps, now)
-  if (!anchors.length) return (points || []).map((point) => ({ ...point, forecastAccumIn: null }))
-  const anchorAt = new Map(anchors.map((point) => [point.t, point.forecastAccumIn]))
+  if (!anchors.length) {
+    return (points || []).map((point) => ({ ...point, forecastAccumIn: null, forecastAddIn: null }))
+  }
+  const anchor = observedAccumAnchor(points)
+  const startT = anchor.t ?? now
+  const anchorAt = new Set(anchors.map((point) => point.t))
   const merged = (points || []).map((point) => {
-    if (anchorAt.has(point.t)) return { ...point, forecastAccumIn: anchorAt.get(point.t) }
-    if (!(point.t > now)) return { ...point, forecastAccumIn: null }
-    return { ...point, forecastAccumIn: accumulateSnow(steps, now, point.t - now).value }
+    if (point.t < startT) return { ...point, forecastAccumIn: null, forecastAddIn: null }
+    const add = forecastAddition(steps, now, point.t)
+    return { ...point, forecastAddIn: add, forecastAccumIn: anchor.y + add }
   })
   const have = new Set(merged.map((point) => point.t))
-  for (const anchor of anchors) {
-    if (!have.has(anchor.t)) {
-      merged.push({
-        t: anchor.t,
-        forecastAccumIn: anchor.forecastAccumIn,
-        forecast: anchor.t > now,
-        tempF: forecastTempAt(steps, anchor.t),
-      })
-    }
+  const extraTimes = new Set([startT, ...anchorAt])
+  for (const t of extraTimes) {
+    if (have.has(t) || t < startT) continue
+    const add = forecastAddition(steps, now, t)
+    merged.push({
+      t,
+      forecastAddIn: add,
+      forecastAccumIn: anchor.y + add,
+      forecast: t > now,
+      tempF: forecastTempAt(steps, t),
+    })
   }
   merged.sort((a, b) => a.t - b.t)
   return merged

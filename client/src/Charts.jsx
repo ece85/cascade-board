@@ -41,6 +41,12 @@ function tipValue(point, item, markForecast) {
     const increment = point[item.incrementKey]
     text += increment == null || !Number.isFinite(increment) ? ' · this hour —' : ` · this hour ${formatTickValue(increment)}`
   }
+  if (item.addKey) {
+    const added = point[item.addKey]
+    if (added != null && Number.isFinite(added) && Math.abs(value - added) > 0.001) {
+      text += ` · forecast +${formatTickValue(added)}`
+    }
+  }
   return text
 }
 
@@ -71,7 +77,7 @@ export function nearestChartPoint(points, xOf, localX, maxDistance = 40) {
 export function TimeChart({
   points,
   kind = 'line',
-  series,
+  series = [],
   lines = [],
   yLabel,
   min,
@@ -107,10 +113,16 @@ export function TimeChart({
     return () => observer.disconnect()
   }, [])
 
-  const activeLeft = (lines || []).filter((item) => item.axis !== 'right' && !hiddenLines.has(item.key))
-  const activeRight = [...(overlay?.key ? [overlay] : []), ...(lines || []).filter((item) => item.axis === 'right')].filter(
-    (item) => !hiddenLines.has(item.key),
-  )
+  const overlayLeft = Boolean(overlay?.key && overlay.axis === 'left' && !hiddenLines.has(overlay.key))
+  const activeLeft = [
+    ...(lines || []).filter((item) => item.axis !== 'right' && !hiddenLines.has(item.key)),
+    ...(overlayLeft ? [overlay] : []),
+  ]
+  const activeRight = [
+    ...(overlay?.key && overlay.axis !== 'left' ? [overlay] : []),
+    ...(lines || []).filter((item) => item.axis === 'right'),
+  ].filter((item) => !hiddenLines.has(item.key))
+  const tempLines = [...activeLeft, ...activeRight].filter((item) => item.tempKey)
   const view = domain || fullDomain
   const values = []
   const rightValues = []
@@ -212,8 +224,7 @@ export function TimeChart({
     }
     return path
   }
-  const tempGradients = activeRight
-    .filter((item) => item.tempKey)
+  const tempGradients = tempLines
     .map((item, index) => {
       const samples = points
         .filter((point) => Number.isFinite(point[item.key]) && (item.forecastTemps || !point.forecast))
@@ -227,6 +238,7 @@ export function TimeChart({
       }
     })
   const hasForecast = points.some((point) => point.forecast)
+  const showForecastSwatch = hasForecast && (kind === 'bar' || series.length > 0)
   const spanHours = (t1 - t0) / 3600000
   const tickRange = range || (spanHours > 72 ? '7d' : spanHours > 30 ? '3d' : '24h')
 
@@ -241,7 +253,7 @@ export function TimeChart({
       setTip(null)
       return
     }
-    setTip(chartTipText(point, [...series, ...activeLeft], overlayOn ? activeRight : null, tickRange))
+    setTip(chartTipText(point, [...series, ...activeLeft.filter((item) => item.key !== overlay?.key)], overlayLeft || overlayOn ? [...(overlayLeft ? [overlay] : []), ...activeRight] : null, tickRange))
   }
 
   function toggleLine(key) {
@@ -415,7 +427,7 @@ export function TimeChart({
             </text>
           </g>
         ))}
-        {kind === 'bar' &&
+        {kind === 'bar' && series[0] &&
           points.map((point) => {
             const item = series[0]
             const value = point[item.key]
@@ -445,7 +457,7 @@ export function TimeChart({
               <path d={linePath(item.key, true)} fill="none" stroke={item.color} strokeWidth="1.7" strokeDasharray="6 4" />
             </g>
           ))}
-        {activeLeft.map((item) => {
+        {activeLeft.filter((item) => !item.tempKey).map((item) => {
           const d = linePath(item.key, false)
           if (!d) return null
           return (
@@ -463,9 +475,9 @@ export function TimeChart({
             </g>
           )
         })}
-        {overlayOn &&
-          activeRight.map((item) => {
-            const d = pathOn(item.key, yRight)
+        {(overlayOn || overlayLeft) &&
+          [...activeLeft.filter((item) => item.tempKey), ...activeRight].map((item) => {
+            const d = pathOn(item.key, item.axis === 'left' || (overlayLeft && item.key === overlay?.key) ? y : yRight)
             if (!d) return null
             const gradient = tempGradients.find((entry) => entry.key === item.key)
             const stroke =
@@ -505,7 +517,7 @@ export function TimeChart({
               {formatTickValue(tick)}
             </text>
           ))}
-        {kind === 'dot' &&
+        {kind === 'dot' && series[0] &&
           points.map((point) => {
             const value = point[series[0].key]
             if (value == null) return null
@@ -579,15 +591,15 @@ export function TimeChart({
             est.
           </span>
         )}
-        {hasForecast && (
+        {showForecastSwatch && (
           <span>
             <i className="forecast-swatch" />
             forecast
           </span>
         )}
-        {overlayOn &&
-          activeRight
-            .filter((item) => item.axis !== 'right')
+        {(overlayOn || overlayLeft) &&
+          [overlay]
+            .filter((item) => item?.key && !hiddenLines.has(item.key))
             .map((item) => (
               <span key={item.key} className="legend-static">
                 {item.tempKey ? (
