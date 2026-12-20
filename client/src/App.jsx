@@ -335,6 +335,8 @@ export default function App() {
         models={forecast?.models}
         status={describeForecast(forecast?.model === state.model ? forecast : { model: state.model, modelLabel: modelById(state.model).label, status: 'loading' })}
         onModel={(model) => patch({ model })}
+        range={state.range}
+        onRange={(range) => patch({ range })}
       />
       {catalogError && <p className="banner">{catalogError}</p>}
       {summary?.lastError && <p className="banner">{summary.lastError}</p>}

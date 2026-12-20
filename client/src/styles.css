@@ -90,16 +90,30 @@ button:hover { border-color: #6d8498; }
 .model-bar {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 10px 14px;
   flex-wrap: wrap;
   padding: 8px 16px;
   border-bottom: 1px solid var(--line);
   background: var(--bg);
+  max-width: 100%;
+}
+.model-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.model-bar .range-switch {
+  padding-left: 12px;
+  border-left: 1px solid var(--line);
 }
 .model-status {
   color: var(--muted);
   font-size: 12px;
   min-width: 0;
+  flex: 1 1 180px;
+  line-height: 1.35;
 }
 
 .banner {
@@ -502,8 +516,11 @@ main, .view, .map-layout, .plot-column, .panel, .chart-card, .chart { min-width:
   padding: 6px 12px;
   padding-left: max(12px, env(safe-area-inset-left));
   padding-right: max(12px, env(safe-area-inset-right));
+  gap: 8px;
 }
-.app.is-compact .model-bar button { min-height: 44px; min-width: 64px; }
+.app.is-compact .model-controls { gap: 8px; }
+.app.is-compact .model-bar button { min-height: 44px; min-width: 52px; }
+.app.is-compact .model-bar .range-switch { padding-left: 10px; }
 .app.is-compact .brand p { display: none; }
 .app.is-compact .status { min-width: 0; gap: 6px; }
 .app.is-compact .top button,

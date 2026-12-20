@@ -216,4 +216,38 @@ describe('collapsible plot panels', () => {
     expect(snotelPanel.querySelector('path[data-series="precipSnowCumIn"]')).toBeNull()
     expect(snotelPanel.querySelector('path[data-series="forecastAccumIn"]')).toBeTruthy()
   })
+
+  it('keeps 14d on the desktop plots toolbar and leaves 24h, 3d, and 7d off it', () => {
+    let range = '7d'
+    const view = () => (
+      <PlotsView
+        stations={[HOOD]}
+        selected={[HOOD.id]}
+        seriesById={{ [HOOD.id]: { ...HOOD, hours: 168, points: [], notes: [] } }}
+        forecastById={{}}
+        avalanche={AVALANCHE}
+        open={[]}
+        metrics={['newsnow']}
+        range={range}
+        onToggle={() => {}}
+        onRange={(next) => {
+          range = next
+        }}
+        onMetrics={() => {}}
+        onOpen={() => {}}
+      />
+    )
+    const { rerender } = render(view())
+    const toolbar = document.querySelector('.plot-toolbar')
+    expect(toolbar.querySelector('[aria-label="Time range"]')).toBeNull()
+    expect(screen.queryByRole('button', { name: '24h' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '3d' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '7d' })).toBeNull()
+    const longer = screen.getByTestId('longer-range')
+    expect(longer.getAttribute('aria-label')).toBe('Longer time range')
+    fireEvent.click(screen.getByRole('button', { name: '14d' }))
+    expect(range).toBe('14d')
+    rerender(view())
+    expect(screen.getByRole('button', { name: '14d' }).getAttribute('aria-pressed')).toBe('true')
+  })
 })

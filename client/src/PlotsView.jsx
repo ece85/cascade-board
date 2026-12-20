@@ -370,12 +370,10 @@ export default function PlotsView({
           </button>
         </div>
         {!compact && <div className="plot-toolbar">
-          <div className="segmented" role="group" aria-label="Time range">
-            {RANGES.map((item) => (
-              <button key={item.id} type="button" aria-pressed={item.id === range} onClick={() => onRange(item.id)}>
-                {item.label}
-              </button>
-            ))}
+          <div className="segmented" role="group" aria-label="Longer time range" data-testid="longer-range">
+            <button type="button" aria-pressed={range === '14d'} onClick={() => onRange('14d')}>
+              14d
+            </button>
           </div>
           <div className="metric-row">
             {METRICS.map((metric) => (

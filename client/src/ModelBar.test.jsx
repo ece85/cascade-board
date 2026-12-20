@@ -18,6 +18,8 @@ describe('forecast model switch', () => {
       createElement(ModelBar, {
         model: chosen,
         models,
+        range: '7d',
+        onRange: () => {},
         status: describeForecast({
           model: 'gfs_pgrb2_0p25',
           modelLabel: 'GFS 0.25°',
@@ -31,6 +33,7 @@ describe('forecast model switch', () => {
       })
     render(view())
     expect(screen.getByTestId('model-switch')).toBeTruthy()
+    expect(screen.getByTestId('range-switch')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'GFS 0.25° stale' }).getAttribute('aria-pressed')).toBe('true')
     expect(screen.getByRole('button', { name: 'ECMWF AIFS 0.25° loading' })).toBeTruthy()
     expect(screen.getByText(/GFS 0\.25°/).textContent).toMatch(/stale/)
@@ -61,5 +64,34 @@ describe('forecast model switch', () => {
         fieldNote: 'no gusts or freezing level',
       }),
     ).toMatch(/Google AI \(AIGFS\) · .+ · NOAA NOMADS · no gusts or freezing level$/)
+  })
+
+  it('shows 24h, 3d, and 7d beside the model pills and switches the range', () => {
+    let range = '7d'
+    const view = () =>
+      createElement(ModelBar, {
+        model: 'gfs_pgrb2_0p25',
+        models: [],
+        status: 'GFS 0.25°',
+        onModel: () => {},
+        range,
+        onRange: (next) => {
+          range = next
+        },
+      })
+    const { rerender } = render(view())
+    const group = screen.getByTestId('range-switch')
+    expect(group.getAttribute('aria-label')).toBe('Time range')
+    expect([...group.querySelectorAll('button')].map((button) => button.textContent)).toEqual(['24h', '3d', '7d'])
+    expect(screen.getByTestId('model-switch').contains(screen.getByRole('button', { name: '24h' }))).toBe(false)
+    expect(screen.queryByRole('button', { name: '14d' })).toBeNull()
+    expect(screen.getByRole('button', { name: '7d' }).getAttribute('aria-pressed')).toBe('true')
+    fireEvent.click(screen.getByRole('button', { name: '24h' }))
+    expect(range).toBe('24h')
+    rerender(view())
+    expect(screen.getByRole('button', { name: '24h' }).getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByRole('button', { name: '7d' }).getAttribute('aria-pressed')).toBe('false')
+    fireEvent.click(screen.getByRole('button', { name: '3d' }))
+    expect(range).toBe('3d')
   })
 })
