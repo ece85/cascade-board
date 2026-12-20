@@ -364,6 +364,7 @@ aside {
 }
 .app.is-compact .zoom-reset { min-height: 44px; }
 .chart .grid { stroke: color-mix(in srgb, var(--muted) 55%, transparent); stroke-width: 1; }
+.chart .axis-tick { stroke: #93a4b5; stroke-width: 1; }
 .chart .grid-y { stroke: color-mix(in srgb, var(--muted) 42%, transparent); }
 .chart .night { fill: color-mix(in srgb, var(--muted) 28%, transparent); }
 .chart .tick { fill: #93a4b5; font-size: 10px; }

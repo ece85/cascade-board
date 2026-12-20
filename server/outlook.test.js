@@ -1,18 +1,19 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { skiOutlook } from '../client/src/outlook.js'
-import { pacificWallTime, sunriseSunset, timeAxisMarks } from '../client/src/time.js'
+import { pacificWallTime, sunriseSunset, timeAxisMarks, timeGridMarks } from '../client/src/time.js'
 
 test('Pacific midnight and a Hood winter sunrise are in the morning', () => {
   assert.equal(new Date(pacificWallTime(2026, 12, 14, 0)).toISOString(), '2026-12-14T08:00:00.000Z')
   const sun = sunriseSunset(45.331, -121.667, 2026, 12, 14)
   assert.ok(sun.sunrise < sun.sunset)
+  const grid = timeGridMarks(pacificWallTime(2026, 12, 14, 0), pacificWallTime(2026, 12, 16, 0))
+  assert.ok(grid.some((mark) => mark.hour === 12))
   const marks = timeAxisMarks(pacificWallTime(2026, 12, 14, 0), pacificWallTime(2026, 12, 16, 0), {
-    range: '14d',
     plotWidth: 900,
   })
-  assert.ok(marks.some((mark) => mark.hour === 12))
-  assert.ok(marks.filter((mark) => mark.label).every((mark) => mark.hour === 0))
+  assert.equal(marks.stepHours, 4)
+  assert.ok(marks.some((mark) => mark.label === 'Mon 12a'))
 })
 
 test('a cold 8-inch burst is an event and a 1-inch burst is not', () => {

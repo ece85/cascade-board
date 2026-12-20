@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { fmtTick } from './format'
 import { PRECIP_SNOW_SCALE_CSS, precipSnowGradientStops, precipSnowTempColor } from './snow-color.js'
-import { nightIntervals, timeAxisMarks } from './time.js'
+import { nightIntervals, timeAxisMarks, timeGridMarks } from './time.js'
 import { isZoomed, panWindow, pointerDistance, pointerMidpoint, timeAt, zoomAround } from './zoom.js'
 
 function niceTicks(low, high, count = 4) {
@@ -176,6 +176,7 @@ export function TimeChart({
   const yTicks = ticks || niceTicks(low, high, 4)
   const overlayTicks = overlayOn ? niceTicks(overlayLow, overlayHigh, 4) : []
   const xMarks = timeAxisMarks(t0, t1, { range: range || '7d', plotWidth: plotW })
+  const gridMarks = timeGridMarks(t0, t1)
   const nights = nightIntervals(lat, lon, t0, t1)
   const gaps = []
   for (let index = 1; index < points.length; index += 1) {
@@ -532,7 +533,7 @@ export function TimeChart({
               />
             )
           })}
-        {xMarks.map((mark) => (
+        {gridMarks.map((mark) => (
           <line
             key={`grid-${mark.t}`}
             className="grid grid-x"
@@ -541,6 +542,17 @@ export function TimeChart({
             x2={x(mark.t)}
             y1={pad.t}
             y2={pad.t + plotH}
+          />
+        ))}
+        {xMarks.map((mark) => (
+          <line
+            key={`tick-${mark.t}`}
+            className="axis-tick"
+            data-tick={mark.hour}
+            x1={x(mark.t)}
+            x2={x(mark.t)}
+            y1={pad.t + plotH}
+            y2={pad.t + plotH + 4}
           />
         ))}
         {now != null && now >= t0 && now <= t1 && (

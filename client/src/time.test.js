@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { nightIntervals, pacificParts, pacificWallTime, sunriseSunset, timeAxisMarks } from './time'
+import { nightIntervals, pacificParts, pacificWallTime, sunriseSunset, tickStepHours, timeAxisMarks, timeGridMarks } from './time'
 
 const HOUR = 60 * 60 * 1000
 
@@ -13,42 +13,67 @@ describe('Pacific 12-hour axis', () => {
     expect(new Date(pacificWallTime(2026, 3, 8, 12)).toISOString()).toBe('2026-03-08T19:00:00.000Z')
   })
 
-  it('draws a gridline every 12 hours and labels noon on a short range', () => {
+  it('draws a midnight and noon gridline and 4-hour ticks on a 24-hour window', () => {
     const t0 = pacificWallTime(2026, 12, 14, 0)
-    const marks = timeAxisMarks(t0, t0 + 48 * HOUR, { range: '24h', plotWidth: 800 })
-    expect(marks.every((mark) => mark.hour === 0 || mark.hour === 12)).toBe(true)
-    expect(marks.filter((mark) => mark.hour === 12 && mark.label === '12p').length).toBeGreaterThan(0)
-    expect(marks.filter((mark) => mark.hour === 0 && mark.label).length).toBeGreaterThan(0)
+    const grid = timeGridMarks(t0, t0 + 48 * HOUR)
+    expect(grid.every((mark) => mark.hour === 0 || mark.hour === 12)).toBe(true)
+    expect(tickStepHours(24, 800)).toBe(4)
+    expect(tickStepHours(48, 800)).toBe(4)
+    const marks = timeAxisMarks(t0, t0 + 24 * HOUR, { plotWidth: 800 })
+    expect(marks.stepHours).toBe(4)
+    expect(marks.map((mark) => mark.hour)).toEqual([0, 4, 8, 12, 16, 20, 0])
+    expect(marks.every((mark) => pacificParts(mark.t).minute === 0)).toBe(true)
+    expect(marks.filter((mark) => mark.label).map((mark) => mark.label)).toEqual([
+      'Mon 12a',
+      '4a',
+      '8a',
+      '12p',
+      '4p',
+      '8p',
+      'Tue 12a',
+    ])
   })
 
-  it('keeps midnight labels when a 3-day chart is too narrow for noon text', () => {
-    const t0 = pacificWallTime(2026, 12, 13, 6)
-    const marks = timeAxisMarks(t0, t0 + 6 * 24 * HOUR, { range: '3d', plotWidth: 520 })
-    const labels = marks.filter((mark) => mark.label)
-    expect(marks.filter((mark) => mark.hour === 12).length).toBeGreaterThan(4)
-    expect(labels.some((mark) => mark.hour === 0)).toBe(true)
-    expect(labels.every((mark) => mark.hour === 0)).toBe(true)
-    const wide = timeAxisMarks(t0, t0 + 6 * 24 * HOUR, { range: '3d', plotWidth: 1400 })
-    expect(wide.some((mark) => mark.label === '12p')).toBe(true)
-    expect(wide.some((mark) => mark.hour === 0 && mark.label)).toBe(true)
+  it('steps the tick cadence down for a close zoom and up for longer spans', () => {
+    expect(tickStepHours(8, 640)).toBe(1)
+    expect(tickStepHours(12, 640)).toBe(2)
+    expect(tickStepHours(36, 640)).toBe(4)
+    expect(tickStepHours(72, 640)).toBe(6)
+    expect(tickStepHours(6 * 24, 640)).toBe(12)
+    expect(tickStepHours(14 * 24, 640)).toBe(24)
+    expect(tickStepHours(20 * 24, 640)).toBe(48)
+    expect(tickStepHours(28 * 24, 640)).toBe(72)
+    const t0 = pacificWallTime(2026, 12, 14, 2)
+    const close = timeAxisMarks(t0, t0 + 8 * HOUR, { plotWidth: 640 })
+    expect(close.stepHours).toBe(1)
+    expect(close.some((mark) => mark.label === 'Mon 2a' || mark.hour === 2)).toBe(true)
+    const threeDay = timeAxisMarks(t0, t0 + 72 * HOUR, { plotWidth: 640 })
+    expect(threeDay.stepHours).toBe(6)
+    expect(threeDay.some((mark) => mark.hour === 6)).toBe(true)
+    const week = timeAxisMarks(pacificWallTime(2026, 12, 13, 6), pacificWallTime(2026, 12, 13, 6) + 14 * 24 * HOUR, { plotWidth: 700 })
+    expect(week.stepHours).toBe(24)
+    expect(week.every((mark) => mark.hour === 0)).toBe(true)
+    expect(week.some((mark) => mark.label === 'Dec 14')).toBe(true)
   })
 
-  it('uses 6-hour ticks once a zoomed window is a day and a half', () => {
-    const t0 = pacificWallTime(2026, 12, 14, 0)
-    const marks = timeAxisMarks(t0, t0 + 24 * HOUR, { range: '7d', plotWidth: 800 })
-    expect(marks.some((mark) => mark.hour === 6)).toBe(true)
-    expect(marks.some((mark) => mark.hour === 18)).toBe(true)
-    expect(marks.some((mark) => mark.label === '6a' || mark.label === '6p')).toBe(true)
+  it('labels the first tick of a day when the window starts after midnight', () => {
+    const t0 = pacificWallTime(2026, 12, 14, 6)
+    const marks = timeAxisMarks(t0, t0 + 24 * HOUR, { plotWidth: 800 })
+    expect(marks[0].hour).toBe(8)
+    expect(marks[0].label).toBe('Mon 8a')
+    expect(marks.some((mark) => mark.label === 'Tue 12a')).toBe(true)
   })
 
-  it('keeps 12-hour gridlines on a 14-day axis and labels midnights only', () => {
+  it('keeps midnight and noon gridlines on a 14-day axis and spaces the day labels', () => {
     const t0 = pacificWallTime(2026, 12, 1, 8)
-    const marks = timeAxisMarks(t0, t0 + 28 * 24 * HOUR, { range: '14d', plotWidth: 900 })
-    expect(marks.filter((mark) => mark.hour === 12).length).toBeGreaterThan(10)
+    const grid = timeGridMarks(t0, t0 + 28 * 24 * HOUR)
+    expect(grid.filter((mark) => mark.hour === 12).length).toBeGreaterThan(10)
+    const marks = timeAxisMarks(t0, t0 + 28 * 24 * HOUR, { plotWidth: 900 })
+    expect(marks.stepHours).toBe(72)
     const labels = marks.filter((mark) => mark.label)
     expect(labels.length).toBeGreaterThan(0)
     expect(labels.every((mark) => mark.hour === 0)).toBe(true)
-    expect(labels.length).toBeLessThan(marks.filter((mark) => mark.hour === 0).length)
+    expect(labels.length).toBeLessThan(grid.filter((mark) => mark.hour === 0).length)
   })
 })
 
