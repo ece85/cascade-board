@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { fmtTick } from './format'
 import { PRECIP_SNOW_SCALE_CSS, precipSnowGradientStops, precipSnowTempColor } from './snow-color.js'
 import { nightIntervals, timeAxisMarks, timeGridMarks } from './time.js'
-import { isZoomed, panWindow, pointerDistance, pointerMidpoint, timeAt, zoomAround } from './zoom.js'
+import { gestureAxis, isZoomed, panWindow, pointerDistance, pointerMidpoint, timeAt, zoomAround } from './zoom.js'
 
 function niceTicks(low, high, count = 4) {
   const span = high - low
@@ -310,23 +310,34 @@ export function TimeChart({
     }
   })
 
+  function pinchAnchor(clientX, window) {
+    const bounds = chartBounds()
+    if (!bounds || !window) return window?.t0
+    return timeAt(clientX, bounds, window, pad.l, pad.r)
+  }
+
   function onPointerDown(event) {
-    showTip(event)
     const state = gesture.current
     state.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY })
     if (state.pointers.size === 2 && domain && full) {
       const [a, b] = [...state.pointers.values()]
       state.pinch = { distance: pointerDistance(a, b), window: domain }
       state.pan = null
-    } else if (state.pointers.size === 1) {
-      state.pan = { x: event.clientX, y: event.clientY, window: domain, locked: false, axis: null }
-      const nowTap = Date.now()
-      if (zoomed && nowTap - state.lastTap < 320) {
-        applyWindow(full)
-        state.lastTap = 0
-      } else {
-        state.lastTap = nowTap
+      state.lastTap = 0
+      setTip(null)
+      return
+    }
+    if (state.pointers.size === 1) {
+      state.pan = {
+        x: event.clientX,
+        y: event.clientY,
+        window: domain,
+        locked: false,
+        axis: null,
+        moved: false,
       }
+      // A tap inspects the nearest sample. A drag past the slop pans or scrolls instead.
+      showTip(event)
     }
   }
 
@@ -335,38 +346,67 @@ export function TimeChart({
     if (state.pointers.has(event.pointerId)) {
       state.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY })
     }
-    if (state.pinch && state.pointers.size >= 2 && domain && full) {
+    if (state.pinch && state.pointers.size >= 2 && full) {
       const [a, b] = [...state.pointers.values()]
       const distance = pointerDistance(a, b)
       if (state.pinch.distance > 8 && distance > 8) {
         const mid = pointerMidpoint(a, b)
-        applyWindow(zoomAround(state.pinch.window, full, anchorTime(mid.x), distance / state.pinch.distance))
+        // Scale from the window at pinch start, around the current midpoint.
+        // A two-finger slide with a steady span leaves the window where it is.
+        applyWindow(zoomAround(state.pinch.window, full, pinchAnchor(mid.x, state.pinch.window), distance / state.pinch.distance))
       }
       return
     }
-    if (state.pan && zoomed && domain && full && state.pointers.size === 1) {
+    if (state.pan && state.pointers.size === 1) {
       const dx = event.clientX - state.pan.x
       const dy = event.clientY - state.pan.y
-      if (!state.pan.axis && Math.hypot(dx, dy) > 8) {
-        state.pan.axis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y'
-        state.pan.locked = state.pan.axis === 'x'
+      if (!state.pan.axis) state.pan.axis = gestureAxis(dx, dy)
+      if (state.pan.axis) {
+        state.pan.moved = true
+        setTip(null)
       }
-      if (state.pan.axis === 'x') {
+      if (state.pan.axis === 'x' && zoomed && state.pan.window && full) {
+        state.pan.locked = true
+        const svg = svgRef.current
+        if (svg?.setPointerCapture) {
+          try {
+            svg.setPointerCapture(event.pointerId)
+          } catch {
+            /* jsdom does not capture pointers */
+          }
+        }
         const bounds = chartBounds()
         const plotWidth = Math.max(1, (bounds?.width || width) - pad.l - pad.r)
         const deltaMs = (-dx / plotWidth) * (state.pan.window.t1 - state.pan.window.t0)
         applyWindow(panWindow(state.pan.window, full, deltaMs))
         return
       }
+      if (state.pan.axis) return
     }
-    showTip(event)
+    if (event.pointerType === 'mouse' && event.buttons === 0) showTip(event)
   }
 
   function onPointerUp(event) {
     const state = gesture.current
+    const pan = state.pan
     state.pointers.delete(event.pointerId)
     if (state.pointers.size < 2) state.pinch = null
-    if (state.pointers.size === 0) state.pan = null
+    if (state.pointers.size === 0) {
+      const tapped = pan && !pan.moved
+      state.pan = null
+      if (tapped && zoomed) {
+        const nowTap = Date.now()
+        if (nowTap - state.lastTap < 320) {
+          applyWindow(full)
+          state.lastTap = 0
+          setTip(null)
+          return
+        }
+        state.lastTap = nowTap
+      } else {
+        state.lastTap = 0
+      }
+    }
   }
 
   if (!points?.length || (!values.length && !rightValues.length)) {
@@ -398,7 +438,9 @@ export function TimeChart({
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerUp}
-        onPointerLeave={() => setTip(null)}
+        onPointerLeave={(event) => {
+          if (event.pointerType === 'mouse') setTip(null)
+        }}
       >
         {tempGradients.map((gradient) =>
           gradient.stops.length > 1 ? (

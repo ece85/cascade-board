@@ -368,7 +368,7 @@ aside {
 }
 .chart-label-right { color: var(--muted); margin-left: auto; text-align: right; white-space: nowrap; }
 .chart-empty { padding: 28px 8px; text-align: center; }
-.chart svg { display: block; touch-action: pan-y; }
+.chart svg { display: block; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
 .zoom-reset {
   margin-top: 6px;
   min-height: 32px;
@@ -478,7 +478,7 @@ html, body, #root { max-width: 100%; overflow: hidden; }
 body { overscroll-behavior: none; }
 main, .view, .map-layout, .plot-column, .panel, .chart-card, .chart { min-width: 0; max-width: 100%; }
 .table-wrap { max-width: 100%; -webkit-overflow-scrolling: touch; }
-.chart svg { max-width: 100%; touch-action: pan-y; }
+.chart svg { max-width: 100%; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
 .leaflet-container { touch-action: none; }
 .chart-tip {
   position: absolute;

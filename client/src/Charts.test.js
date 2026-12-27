@@ -1,5 +1,5 @@
 import { createElement, useState } from 'react'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 import { TimeChart, chartTipText, nearestChartPoint } from './Charts'
 import { chartDomain } from './format'
@@ -395,5 +395,141 @@ describe('new snow chart', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Reset zoom' }))
     expect(screen.queryByRole('button', { name: 'Reset zoom' })).toBeNull()
     expect(Number(document.querySelector('svg').getAttribute('data-t0'))).toBe(full.t0)
+  })
+
+  it('pinches to zoom, pans with one finger, and keeps a tap for the readout', () => {
+    class Observer {
+      observe() {}
+      disconnect() {}
+    }
+    globalThis.ResizeObserver = Observer
+    const t0 = Date.parse('2026-12-14T08:00:00Z')
+    const hour = 60 * 60 * 1000
+    const full = { t0, t1: t0 + 48 * hour }
+    function Harness() {
+      const [domain, setDomain] = useState(full)
+      const chart = (label) =>
+        createElement(TimeChart, {
+          points: Array.from({ length: 49 }, (_, index) => ({ t: t0 + index * hour, tempF: 20 + (index % 5) })),
+          domain,
+          fullDomain: full,
+          onDomainChange: setDomain,
+          range: '24h',
+          yLabel: label,
+          series: [{ key: 'tempF', color: '#f0a090', label: 'Temp' }],
+        })
+      return createElement('div', null, chart('°F'), chart('Wind'))
+    }
+    render(createElement(Harness))
+    const svgs = [...document.querySelectorAll('svg')]
+    for (const svg of svgs) {
+      svg.getBoundingClientRect = () => ({ left: 0, width: 640, top: 0, height: 176, right: 640, bottom: 176 })
+    }
+    const span = () => Number(svgs[0].getAttribute('data-t1')) - Number(svgs[0].getAttribute('data-t0'))
+    const send = (svg, type, pointerId, clientX, clientY) => {
+      const event = new MouseEvent(type, {
+        bubbles: true,
+        cancelable: true,
+        clientX,
+        clientY,
+        buttons: type === 'pointerup' ? 0 : 1,
+      })
+      Object.defineProperty(event, 'pointerId', { value: pointerId })
+      Object.defineProperty(event, 'pointerType', { value: 'touch' })
+      act(() => {
+        svg.dispatchEvent(event)
+      })
+    }
+
+    send(svgs[0], 'pointerdown', 1, 220, 80)
+    send(svgs[0], 'pointerdown', 2, 420, 80)
+    send(svgs[0], 'pointermove', 1, 160, 80)
+    send(svgs[0], 'pointermove', 2, 480, 80)
+    send(svgs[0], 'pointerup', 1, 160, 80)
+    send(svgs[0], 'pointerup', 2, 480, 80)
+    expect(span()).toBeLessThan(48 * hour)
+    expect(svgs[1].getAttribute('data-t0')).toBe(svgs[0].getAttribute('data-t0'))
+    expect(svgs[1].getAttribute('data-t1')).toBe(svgs[0].getAttribute('data-t1'))
+
+    const zoomedT0 = Number(svgs[0].getAttribute('data-t0'))
+    send(svgs[0], 'pointerdown', 3, 400, 80)
+    send(svgs[0], 'pointermove', 3, 280, 84)
+    send(svgs[0], 'pointerup', 3, 280, 84)
+    expect(Number(svgs[0].getAttribute('data-t0'))).toBeGreaterThan(zoomedT0)
+    expect(svgs[1].getAttribute('data-t0')).toBe(svgs[0].getAttribute('data-t0'))
+    expect(document.querySelector('.chart-tip')).toBeNull()
+
+    const beforeVertical = svgs[0].getAttribute('data-t0')
+    send(svgs[0], 'pointerdown', 4, 320, 40)
+    send(svgs[0], 'pointermove', 4, 324, 120)
+    send(svgs[0], 'pointerup', 4, 324, 120)
+    expect(svgs[0].getAttribute('data-t0')).toBe(beforeVertical)
+
+    send(svgs[0], 'pointerdown', 6, 320, 80)
+    send(svgs[0], 'pointerup', 6, 320, 80)
+    expect(document.querySelector('.chart-tip')?.textContent?.length).toBeGreaterThan(0)
+
+    send(svgs[0], 'pointerdown', 5, 200, 70)
+    send(svgs[0], 'pointermove', 5, -400, 72)
+    send(svgs[0], 'pointerup', 5, -400, 72)
+    expect(Number(svgs[0].getAttribute('data-t0'))).toBeGreaterThanOrEqual(full.t0)
+    expect(Number(svgs[0].getAttribute('data-t1'))).toBeLessThanOrEqual(full.t1)
+    expect(Number(svgs[0].getAttribute('data-t1'))).toBe(full.t1)
+
+    send(svgs[0], 'pointerdown', 7, 320, 80)
+    send(svgs[0], 'pointerup', 7, 320, 80)
+    send(svgs[0], 'pointerdown', 8, 322, 81)
+    send(svgs[0], 'pointerup', 8, 322, 81)
+    expect(screen.queryByRole('button', { name: 'Reset zoom' })).toBeNull()
+    expect(span()).toBe(48 * hour)
+  })
+
+  it('does not pan or trap a horizontal drag while the chart shows the full range', () => {
+    class Observer {
+      observe() {}
+      disconnect() {}
+    }
+    globalThis.ResizeObserver = Observer
+    const t0 = Date.parse('2026-12-14T08:00:00Z')
+    const hour = 60 * 60 * 1000
+    const full = { t0, t1: t0 + 48 * hour }
+    function Harness() {
+      const [domain, setDomain] = useState(full)
+      return createElement(TimeChart, {
+        points: [
+          { t: t0, tempF: 20 },
+          { t: t0 + 48 * hour, tempF: 22 },
+        ],
+        domain,
+        fullDomain: full,
+        onDomainChange: setDomain,
+        range: '24h',
+        yLabel: '°F',
+        series: [{ key: 'tempF', color: '#f0a090', label: 'Temp' }],
+      })
+    }
+    render(createElement(Harness))
+    const svg = document.querySelector('svg')
+    svg.getBoundingClientRect = () => ({ left: 0, width: 640, top: 0, height: 176, right: 640, bottom: 176 })
+    const send = (type, clientX, clientY) => {
+      const event = new MouseEvent(type, {
+        bubbles: true,
+        cancelable: true,
+        clientX,
+        clientY,
+        buttons: type === 'pointerup' ? 0 : 1,
+      })
+      Object.defineProperty(event, 'pointerId', { value: 1 })
+      Object.defineProperty(event, 'pointerType', { value: 'touch' })
+      act(() => {
+        svg.dispatchEvent(event)
+      })
+    }
+    send('pointerdown', 400, 80)
+    send('pointermove', 240, 82)
+    send('pointerup', 240, 82)
+    expect(Number(svg.getAttribute('data-t0'))).toBe(full.t0)
+    expect(Number(svg.getAttribute('data-t1'))).toBe(full.t1)
+    expect(screen.queryByRole('button', { name: 'Reset zoom' })).toBeNull()
   })
 })

@@ -50,3 +50,12 @@ export function pointerDistance(a, b) {
 export function pointerMidpoint(a, b) {
   return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }
 }
+
+export const GESTURE_SLOP = 8
+
+// Null until the finger has moved far enough to tell a pan from a page scroll.
+// A tie stays vertical so a slightly diagonal swipe still scrolls the page.
+export function gestureAxis(dx, dy, slop = GESTURE_SLOP) {
+  if (Math.hypot(dx, dy) < slop) return null
+  return Math.abs(dx) > Math.abs(dy) ? 'x' : 'y'
+}

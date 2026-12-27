@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { MIN_ZOOM_MS, clampWindow, isZoomed, panWindow, zoomAround } from './zoom'
+import { MIN_ZOOM_MS, clampWindow, gestureAxis, isZoomed, panWindow, zoomAround } from './zoom'
 
 const HOUR = 60 * 60 * 1000
 const full = { t0: 0, t1: 48 * HOUR }
@@ -26,5 +26,12 @@ describe('plot time zoom', () => {
     expect(panWindow(zoomed, full, -20 * HOUR)).toEqual({ t0: 0, t1: 12 * HOUR })
     expect(panWindow(zoomed, full, 40 * HOUR)).toEqual({ t0: 36 * HOUR, t1: 48 * HOUR })
     expect(clampWindow(-5, 10, full, 6)).toEqual({ t0: 0, t1: 15 })
+  })
+
+  it('locks a drag to pan only when horizontal movement clearly dominates', () => {
+    expect(gestureAxis(3, 2)).toBeNull()
+    expect(gestureAxis(20, 4)).toBe('x')
+    expect(gestureAxis(4, 20)).toBe('y')
+    expect(gestureAxis(12, 12)).toBe('y')
   })
 })
