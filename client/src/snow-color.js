@@ -1,21 +1,24 @@
-// Temperature colors for the NWAC 10:1 cumulative snow line.
-// ≤20°F clamps to light blue. 20→32°F shades to dark blue.
-// (32, 33)°F is the transition from that dark blue to yellow. 33°F is yellow.
+// Temperature colors for the accumulated snow lines.
+// ≤20°F clamps to light blue. 20→26°F shades to dark blue. 26→32°F shades to dark purple.
+// (32, 33)°F is the transition from that dark purple to yellow. 33°F is yellow.
 // 33→40°F shades to red. ≥40°F clamps to that red. A missing temperature is gray.
 export const PRECIP_SNOW_COLORS = {
   cold: '#9ad7ff',
-  freezing: '#1d4ed8',
+  cool: '#1d4ed8',
+  freezing: '#9333ea',
   thaw: '#f6e05e',
   warm: '#dc2626',
   missing: '#94a3b8',
 }
 
-export const PRECIP_SNOW_SCALE = '≤20°F light blue · 32°F dark blue · 33°F yellow · ≥40°F red'
+export const PRECIP_SNOW_SCALE = '≤20°F light blue · dark blue · 32°F dark purple · 33°F yellow · ≥40°F red'
 
-export const PRECIP_SNOW_SCALE_CSS = 'linear-gradient(90deg, #9ad7ff 0%, #1d4ed8 62%, #f6e05e 74%, #dc2626 100%)'
+export const PRECIP_SNOW_SCALE_CSS =
+  'linear-gradient(90deg, #9ad7ff 0%, #1d4ed8 28%, #9333ea 56%, #f6e05e 68%, #dc2626 100%)'
 
 const COLD = [154, 215, 255]
-const FREEZING = [29, 78, 216]
+const COOL = [29, 78, 216]
+const FREEZING = [147, 51, 234]
 const THAW = [246, 224, 94]
 const WARM = [220, 38, 38]
 
@@ -32,7 +35,8 @@ export function precipSnowTempColor(tempF) {
   if (tempF == null || !Number.isFinite(Number(tempF))) return PRECIP_SNOW_COLORS.missing
   const temp = Number(tempF)
   if (temp <= 20) return PRECIP_SNOW_COLORS.cold
-  if (temp <= 32) return hex(mix(COLD, FREEZING, (temp - 20) / 12))
+  if (temp <= 26) return hex(mix(COLD, COOL, (temp - 20) / 6))
+  if (temp <= 32) return hex(mix(COOL, FREEZING, (temp - 26) / 6))
   if (temp < 33) return hex(mix(FREEZING, THAW, temp - 32))
   if (temp < 40) return hex(mix(THAW, WARM, (temp - 33) / 7))
   return PRECIP_SNOW_COLORS.warm

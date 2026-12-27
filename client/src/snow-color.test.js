@@ -5,18 +5,31 @@ describe('precip snow temperature colors', () => {
   it('clamps the blue end at 20 F and the red end at 40 F', () => {
     expect(precipSnowTempColor(10)).toBe(PRECIP_SNOW_COLORS.cold)
     expect(precipSnowTempColor(20)).toBe(PRECIP_SNOW_COLORS.cold)
+    expect(precipSnowTempColor(26)).toBe(PRECIP_SNOW_COLORS.cool)
     expect(precipSnowTempColor(32)).toBe(PRECIP_SNOW_COLORS.freezing)
     expect(precipSnowTempColor(33)).toBe(PRECIP_SNOW_COLORS.thaw)
     expect(precipSnowTempColor(40)).toBe(PRECIP_SNOW_COLORS.warm)
     expect(precipSnowTempColor(55)).toBe(PRECIP_SNOW_COLORS.warm)
     expect(precipSnowTempColor(null)).toBe(PRECIP_SNOW_COLORS.missing)
+    expect(PRECIP_SNOW_COLORS.cold).toBe('#9ad7ff')
+    expect(PRECIP_SNOW_COLORS.cool).toBe('#1d4ed8')
+    expect(PRECIP_SNOW_COLORS.freezing).toBe('#9333ea')
+    expect(PRECIP_SNOW_COLORS.thaw).toBe('#f6e05e')
+    expect(PRECIP_SNOW_COLORS.warm).toBe('#dc2626')
+    expect(PRECIP_SNOW_COLORS.missing).toBe('#94a3b8')
   })
 
-  it('uses the one degree above freezing as the blue-to-yellow transition', () => {
+  it('shades light blue to dark blue to dark purple, then yellow to red', () => {
+    const towardBlue = precipSnowTempColor(23)
+    expect(towardBlue).not.toBe(PRECIP_SNOW_COLORS.cold)
+    expect(towardBlue).not.toBe(PRECIP_SNOW_COLORS.cool)
+    const towardPurple = precipSnowTempColor(29)
+    expect(towardPurple).not.toBe(PRECIP_SNOW_COLORS.cool)
+    expect(towardPurple).not.toBe(PRECIP_SNOW_COLORS.freezing)
     const mid = precipSnowTempColor(32.5)
     expect(mid).not.toBe(PRECIP_SNOW_COLORS.freezing)
     expect(mid).not.toBe(PRECIP_SNOW_COLORS.thaw)
-    expect(precipSnowTempColor(26)).not.toBe(PRECIP_SNOW_COLORS.cold)
+    expect(precipSnowTempColor(36)).not.toBe(PRECIP_SNOW_COLORS.thaw)
     expect(precipSnowTempColor(36)).not.toBe(PRECIP_SNOW_COLORS.warm)
   })
 
