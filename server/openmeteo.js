@@ -85,7 +85,7 @@ export function openMeteoUrl(modelId, stations, host = OPEN_METEO_HOSTS[0]) {
     longitude: stations.map((station) => station.lon).join(','),
     hourly: 'temperature_2m,precipitation,snowfall,wind_speed_10m,wind_direction_10m,wind_gusts_10m',
     models: modelId,
-    forecast_days: '10',
+    forecast_days: '14',
     timezone: 'GMT',
     temperature_unit: 'fahrenheit',
     wind_speed_unit: 'mph',

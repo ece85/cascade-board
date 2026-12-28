@@ -177,7 +177,7 @@ function StationPlot({ station, row, forecastRow, forecastLoading, avalanche, me
               </p>
               {totals && (
                 <p className="note">
-                  {forecastRow.modelLabel || 'Forecast'} snow {fmtNum(totals.snow24)} / {fmtNum(totals.snow48)} / {fmtNum(totals.snow7d)} / {fmtNum(totals.snow10d)} in over the next 24h / 48h / 7d / 10d
+                  {forecastRow.modelLabel || 'Forecast'} snow {fmtNum(totals.snow24)} / {fmtNum(totals.snow48)} / {fmtNum(totals.snow7d)} / {fmtNum(totals.snow10d)} / {fmtNum(totals.snow14d)} in over the next 24h / 48h / 7d / 10d / 14d
                   {forecastRow.runTime ? ` · ${fmtWhen(forecastRow.runTime)}` : ''}
                 </p>
               )}
@@ -321,7 +321,6 @@ export default function PlotsView({
   metrics,
   range,
   onToggle,
-  onRange,
   onMetrics,
   onOpen,
   limitMsg,
@@ -370,11 +369,6 @@ export default function PlotsView({
           </button>
         </div>
         {!compact && <div className="plot-toolbar">
-          <div className="segmented" role="group" aria-label="Longer time range" data-testid="longer-range">
-            <button type="button" aria-pressed={range === '14d'} onClick={() => onRange('14d')}>
-              14d
-            </button>
-          </div>
           <div className="metric-row">
             {METRICS.map((metric) => (
               <button key={metric.id} type="button" aria-pressed={metrics.includes(metric.id)} onClick={() => onMetrics(metric.id)}>

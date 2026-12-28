@@ -6,6 +6,7 @@ export const FORECAST_WINDOWS = [
   ['snow48', 48 * HOUR_MS],
   ['snow7d', 7 * 24 * HOUR_MS],
   ['snow10d', 10 * 24 * HOUR_MS],
+  ['snow14d', 14 * 24 * HOUR_MS],
 ]
 
 // Each step covers (t - stepMs, t]. The window is [now, now + duration) in elapsed
@@ -34,7 +35,7 @@ export function accumulateSnow(steps, now, durationMs) {
 
 // Cumulative forecast snowfall for the new-snow plot. The first sample is 0 at
 // `now`. Later samples are accumulateSnow from now, so the line passes through
-// the same 24h / 48h / 7d / 10d totals the map uses.
+// the same 24h / 48h / 7d / 10d / 14d totals the plots report.
 export function forecastAccumSeries(steps, now) {
   const future = (steps || []).filter((step) => step && step.t > now && step.stepMs > 0 && step.snowIn != null)
   if (!future.length) return []

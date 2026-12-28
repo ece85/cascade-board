@@ -57,9 +57,9 @@ test('AIGFS index keeps 10 m wind, 2 m temperature, and the step precipitation',
     ),
   )
   assert.equal(f024.find((range) => range.variable === 'APCP').forecast, '18-24 hour acc fcst')
-  assert.equal(aigfsLeadHours().length, 40)
+  assert.equal(aigfsLeadHours().length, 56)
   assert.equal(aigfsLeadHours()[0], 6)
-  assert.equal(aigfsLeadHours().at(-1), 240)
+  assert.equal(aigfsLeadHours().at(-1), 336)
   assert.match(aigfsFileUrl({ ymd: '20261214', hh: '06' }, 6, AIGFS_HOSTS[0].url), /aigfs\.t06z\.sfc\.f006\.grib2$/)
 })
 
@@ -90,10 +90,10 @@ test('a NOMADS 429 switches the run to AWS and does not call Open-Meteo', async 
     leadHours: [6, 12],
     fetchIndex: async (url) => {
       urls.push(url)
-      if (url.includes('nomads.ncep.noaa.gov') && !url.includes('f240')) {
+      if (url.includes('nomads.ncep.noaa.gov') && !url.includes('f336')) {
         throw Object.assign(new Error('HTTP 429'), { status: 429 })
       }
-      if (url.includes('nomads.ncep.noaa.gov') && url.includes('f240')) return IDX
+      if (url.includes('nomads.ncep.noaa.gov') && url.includes('f336')) return IDX
       if (url.includes('noaa-nws-graphcastgfs-pds')) return IDX
       throw new Error(`unexpected ${url}`)
     },

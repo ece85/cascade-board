@@ -28,12 +28,13 @@ test('IFS and AIFS lead hours follow the open-data step schedule', () => {
   assert.equal(ifs[0], 3)
   assert.ok(ifs.includes(144))
   assert.ok(ifs.includes(150))
-  assert.equal(ifs.at(-1), 240)
+  assert.equal(ifs.at(-1), 336)
   assert.equal(ifs.includes(147), false)
-  assert.equal(ifs.length, 64)
+  assert.equal(ifs.includes(240), true)
+  assert.equal(ifs.length, 80)
   assert.deepEqual(aifs.slice(0, 2), [6, 12])
-  assert.equal(aifs.at(-1), 240)
-  assert.equal(aifs.length, 40)
+  assert.equal(aifs.at(-1), 336)
+  assert.equal(aifs.length, 56)
   assert.equal(
     ecmwfObject('aifs', { ymd: '20261213', hh: '12' }, 6),
     '20261213/12z/aifs-single/0p25/oper/20261213120000-6h-oper-fc',

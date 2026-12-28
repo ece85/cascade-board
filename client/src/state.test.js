@@ -90,6 +90,15 @@ describe('basemap and view state', () => {
     expect(JSON.parse(localStorage.getItem('cascade-board-v1')).open).toEqual(['nwac:42'])
   })
 
+  it('keeps a 10-day plot range in the URL and localStorage', () => {
+    persistState({ ...DEFAULT_STATE, range: '10d' })
+    expect(loadState().range).toBe('10d')
+    expect(new URLSearchParams(window.location.search).get('r')).toBe('10d')
+    localStorage.clear()
+    setSearch('?r=10d')
+    expect(loadState().range).toBe('10d')
+  })
+
   it('keeps a forecast map stat in the URL and localStorage', () => {
     for (const stat of ['fcst24', 'fcst48', 'fcst7d', 'fcst10d']) {
       persistState({ ...DEFAULT_STATE, stat, basemap: 'usgs' })

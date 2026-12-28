@@ -57,7 +57,8 @@ describe('mobile view switch', () => {
     const sheet = screen.getByRole('dialog', { name: 'Controls' })
     expect(within(sheet).getByRole('combobox', { name: 'Color pins by' })).toBeTruthy()
     expect(within(sheet).getByRole('combobox', { name: 'Basemap' })).toBeTruthy()
-    expect(within(sheet).getByRole('group', { name: 'Time range' })).toBeTruthy()
+    const ranges = within(sheet).getByRole('group', { name: 'Time range' })
+    expect([...ranges.querySelectorAll('button')].map((button) => button.textContent)).toEqual(['24h', '3d', '7d', '10d', '14d'])
   })
 
   it('refreshes only the plotted stations and shows the latest observation time', async () => {
@@ -222,30 +223,34 @@ describe('mobile view switch', () => {
     expect(document.querySelector('.app').getAttribute('data-compact')).toBe('false')
   })
 
-  it('puts 24h, 3d, and 7d in the model bar and keeps 14d on the plots toolbar', () => {
+  it('puts 24h, 3d, 7d, 10d, and 14d in the model bar and leaves them off the plots toolbar', () => {
     installMedia(false)
     window.history.replaceState(null, '', '/?view=plots')
     render(<App />)
     const rangeSwitch = screen.getByTestId('range-switch')
-    expect(within(rangeSwitch).getByRole('button', { name: '24h' })).toBeTruthy()
-    expect(within(rangeSwitch).getByRole('button', { name: '3d' })).toBeTruthy()
+    expect([...rangeSwitch.querySelectorAll('button')].map((button) => button.textContent)).toEqual([
+      '24h',
+      '3d',
+      '7d',
+      '10d',
+      '14d',
+    ])
     expect(within(rangeSwitch).getByRole('button', { name: '7d' }).getAttribute('aria-pressed')).toBe('true')
-    expect(within(rangeSwitch).queryByRole('button', { name: '14d' })).toBeNull()
     const toolbar = document.querySelector('.plot-toolbar')
     expect(within(toolbar).queryByRole('button', { name: '24h' })).toBeNull()
-    expect(within(toolbar).queryByRole('button', { name: '3d' })).toBeNull()
-    expect(within(toolbar).queryByRole('button', { name: '7d' })).toBeNull()
-    expect(within(toolbar).getByRole('button', { name: '14d' })).toBeTruthy()
+    expect(within(toolbar).queryByRole('button', { name: '10d' })).toBeNull()
+    expect(within(toolbar).queryByRole('button', { name: '14d' })).toBeNull()
+    expect(screen.queryByTestId('longer-range')).toBeNull()
     fireEvent.click(within(rangeSwitch).getByRole('button', { name: '24h' }))
     expect(window.location.search).toContain('r=24h')
     expect(within(rangeSwitch).getByRole('button', { name: '24h' }).getAttribute('aria-pressed')).toBe('true')
     fireEvent.click(within(rangeSwitch).getByRole('button', { name: '3d' }))
     expect(window.location.search).toContain('r=3d')
-    fireEvent.click(screen.getByTestId('longer-range').querySelector('button'))
+    fireEvent.click(within(rangeSwitch).getByRole('button', { name: '10d' }))
+    expect(window.location.search).toContain('r=10d')
+    fireEvent.click(within(rangeSwitch).getByRole('button', { name: '14d' }))
     expect(window.location.search).toContain('r=14d')
-    expect(within(rangeSwitch).getByRole('button', { name: '24h' }).getAttribute('aria-pressed')).toBe('false')
-    expect(within(rangeSwitch).getByRole('button', { name: '3d' }).getAttribute('aria-pressed')).toBe('false')
+    expect(within(rangeSwitch).getByRole('button', { name: '14d' }).getAttribute('aria-pressed')).toBe('true')
     expect(within(rangeSwitch).getByRole('button', { name: '7d' }).getAttribute('aria-pressed')).toBe('false')
-    expect(screen.getByTestId('longer-range').querySelector('button').getAttribute('aria-pressed')).toBe('true')
   })
 })

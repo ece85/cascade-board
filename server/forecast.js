@@ -26,8 +26,8 @@ export const MODEL_LABEL = 'GFS 0.25°'
 export const SOURCE =
   'NOAA NOMADS gfs.tCCz.pgrb2.0p25, then AWS noaa-gfs-bdp-pds, then Google Cloud global-forecast-system, then Open-Meteo gfs_global'
 export const SNOW_RATIO = 10
-export const HORIZON_HOURS = 240
-export const PARTIAL_HOURS = [24, 72]
+export const HORIZON_HOURS = 336
+export const PARTIAL_HOURS = [24, 72, 240]
 export const CHECK_INTERVAL_MS = HOUR_MS
 // IFS and AIFS each publish about four cycles a day. Polling faster than
 // that is what tripped the Open-Meteo per-IP limit.
@@ -54,7 +54,7 @@ export const MODELS = {
       'Open-Meteo ecmwf_ifs025 at api.open-meteo.com, then previous-runs-api.open-meteo.com on 5xx or timeout, then ECMWF Open Data ifs/0p25/oper',
     snowRatio: null,
     snowNote: OPEN_METEO_SNOW_NOTE,
-    horizonHours: 240,
+    horizonHours: HORIZON_HOURS,
     cache: 'forecast-ecmwf-ifs025.json',
   },
   ecmwf_aifs025_single: {
@@ -65,7 +65,7 @@ export const MODELS = {
       'Open-Meteo ecmwf_aifs025_single at api.open-meteo.com, then previous-runs-api.open-meteo.com on 5xx or timeout, then ECMWF Open Data aifs-single/0p25/oper',
     snowRatio: null,
     snowNote: OPEN_METEO_SNOW_NOTE,
-    horizonHours: 240,
+    horizonHours: HORIZON_HOURS,
     cache: 'forecast-ecmwf-aifs025.json',
   },
   [AIGFS_MODEL_ID]: {
@@ -275,7 +275,7 @@ export function describeForecast(source, ids = [], now = Date.now(), meta = null
     for (const [key, duration] of FORECAST_WINDOWS) {
       const accumulated = accumulateSnow(steps, now, duration)
       totals[key] = round2(accumulated.value)
-      if (key === 'snow10d') partial = accumulated.partial
+      if (key === 'snow14d') partial = accumulated.partial
     }
     stations.push({ id, ...totals, partial })
     if (wanted.has(id)) series.push({ id, points: Array.isArray(steps) ? steps : [] })
@@ -337,7 +337,7 @@ async function cycleSource(cycle) {
   const url = `https://nomads.ncep.noaa.gov/pub/data/nccf/com/gfs/prod/gfs.${cycle.ymd}/${cycle.hh}/atmos/`
   try {
     const listing = await fetchText(url, { timeout: 20000 })
-    if (listing.includes('pgrb2.0p25.f240')) return 'nomads'
+    if (listing.includes('pgrb2.0p25.f336')) return 'nomads'
   } catch {
     /* NOMADS listing failed; the public S3 mirror may still have the run. */
   }
@@ -682,7 +682,7 @@ export function warmStartOrder(priorityId, ids = Object.keys(MODELS)) {
 
 // One GRIB decoder at a time until the requested model has a usable window.
 // After that, one background model may run beside the backfill so a tab
-// switch is not stuck behind the rest of a 10-day download.
+// switch is not stuck behind the rest of a 14-day download.
 export function createWarmQueue({ run, models = Object.keys(MODELS) } = {}) {
   const pending = []
   const windowed = new Set()

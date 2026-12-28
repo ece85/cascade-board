@@ -29,7 +29,7 @@ describe('forecast accumulated snow', () => {
     }
   })
 
-  it('matches accumulateSnow at 24h, 48h, 7d, and 10d', () => {
+  it('matches accumulateSnow at 24h, 48h, 7d, 10d, and 14d', () => {
     const steps = hourlySteps(now, 384, (hour) => (hour % 5 === 0 ? 0 : 0.2 + (hour % 3) * 0.05))
     const series = forecastAccumSeries(steps, now)
     for (const [key, duration] of FORECAST_WINDOWS) {

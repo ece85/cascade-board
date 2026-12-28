@@ -78,7 +78,6 @@ function Harness({ initial = [] }) {
       metrics={[]}
       range="7d"
       onToggle={() => {}}
-      onRange={() => {}}
       onMetrics={() => {}}
       onOpen={setOpen}
       compact
@@ -144,7 +143,6 @@ describe('collapsible plot panels', () => {
         metrics={[]}
         range="7d"
         onToggle={() => {}}
-        onRange={() => {}}
         onMetrics={() => {}}
         onOpen={() => {}}
         compact
@@ -197,7 +195,6 @@ describe('collapsible plot panels', () => {
         metrics={['newsnow']}
         range="7d"
         onToggle={() => {}}
-        onRange={() => {}}
         onMetrics={() => {}}
         onOpen={() => {}}
       />,
@@ -217,9 +214,8 @@ describe('collapsible plot panels', () => {
     expect(snotelPanel.querySelector('path[data-series="forecastAccumIn"]')).toBeTruthy()
   })
 
-  it('keeps 14d on the desktop plots toolbar and leaves 24h, 3d, and 7d off it', () => {
-    let range = '7d'
-    const view = () => (
+  it('leaves the range buttons off the desktop plots toolbar', () => {
+    render(
       <PlotsView
         stations={[HOOD]}
         selected={[HOOD.id]}
@@ -228,26 +224,44 @@ describe('collapsible plot panels', () => {
         avalanche={AVALANCHE}
         open={[]}
         metrics={['newsnow']}
-        range={range}
+        range="7d"
         onToggle={() => {}}
-        onRange={(next) => {
-          range = next
-        }}
         onMetrics={() => {}}
         onOpen={() => {}}
-      />
+      />,
     )
-    const { rerender } = render(view())
     const toolbar = document.querySelector('.plot-toolbar')
     expect(toolbar.querySelector('[aria-label="Time range"]')).toBeNull()
+    expect(toolbar.querySelector('[data-testid="longer-range"]')).toBeNull()
     expect(screen.queryByRole('button', { name: '24h' })).toBeNull()
     expect(screen.queryByRole('button', { name: '3d' })).toBeNull()
     expect(screen.queryByRole('button', { name: '7d' })).toBeNull()
-    const longer = screen.getByTestId('longer-range')
-    expect(longer.getAttribute('aria-label')).toBe('Longer time range')
-    fireEvent.click(screen.getByRole('button', { name: '14d' }))
-    expect(range).toBe('14d')
-    rerender(view())
-    expect(screen.getByRole('button', { name: '14d' }).getAttribute('aria-pressed')).toBe('true')
+    expect(screen.queryByRole('button', { name: '10d' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '14d' })).toBeNull()
+  })
+
+  it('lists 24h through 14d snow totals on the station forecast line', () => {
+    render(
+      <PlotsView
+        stations={[HOOD]}
+        selected={[HOOD.id]}
+        seriesById={{ [HOOD.id]: { ...HOOD, hours: 336, points: [{ t: Date.now(), tempF: 20 }], notes: [] } }}
+        forecastById={{
+          [HOOD.id]: {
+            modelLabel: 'GFS 0.25°',
+            totals: { snow24: 1, snow48: 2, snow7d: 3, snow10d: 4, snow14d: 5 },
+            points: [],
+          },
+        }}
+        avalanche={AVALANCHE}
+        open={[HOOD.id]}
+        metrics={['newsnow']}
+        range="14d"
+        onToggle={() => {}}
+        onMetrics={() => {}}
+        onOpen={() => {}}
+      />,
+    )
+    expect(screen.getByText(/1 \/ 2 \/ 3 \/ 4 \/ 5 in over the next 24h \/ 48h \/ 7d \/ 10d \/ 14d/)).toBeTruthy()
   })
 })

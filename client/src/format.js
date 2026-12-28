@@ -2,6 +2,7 @@ export const RANGES = [
   { id: '24h', label: '24h', hours: 24 },
   { id: '3d', label: '3d', hours: 72 },
   { id: '7d', label: '7d', hours: 168 },
+  { id: '10d', label: '10d', hours: 240 },
   { id: '14d', label: '14d', hours: 336 },
 ]
 
@@ -133,7 +134,7 @@ export function hoursFor(range) {
 
 // The selected range is the past side and the future side. A 24-hour plot
 // runs from 24 hours ago to 24 hours ahead, not from 24 hours ago to the end
-// of a 10-day forecast.
+// of a 14-day forecast.
 export function chartDomain(now, hours) {
   const span = hours * 60 * 60 * 1000
   return { t0: now - span, t1: now + span }

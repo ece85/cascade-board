@@ -41,13 +41,15 @@ test('GFS 0.25° GRIB parses the regional grid and Hood surface fields', () => {
   assert.ok(accumulated.every((message) => message.product.rangeHours === 6))
 })
 
-test('forecast hours cover 48 hourly steps and then 3-hourly through day 10', () => {
+test('forecast hours cover 48 hourly steps and then 3-hourly through day 14', () => {
   const hours = forecastLeadHours()
   assert.equal(hours[0], 1)
   assert.ok(hours.includes(48))
   assert.equal(hours.includes(49), false)
   assert.ok(hours.includes(51))
+  assert.ok(hours.includes(240))
   assert.equal(hours.at(-1), HORIZON_HOURS)
+  assert.equal(HORIZON_HOURS, 336)
   assert.equal(hours.length, 48 + (HORIZON_HOURS - 51) / 3 + 1)
 })
 
@@ -120,11 +122,11 @@ test('a 24-hour window is elapsed time across the Pacific daylight-saving change
   assert.equal(week.partial, true)
 })
 
-test('forecast payload exposes model, run, and the four snow windows', () => {
+test('forecast payload exposes model, run, and the five snow windows', () => {
   const run = Date.parse('2026-12-09T18:00:00Z')
   const now = run
   const steps = []
-  for (let hour = 1; hour <= 240; hour += 1) {
+  for (let hour = 1; hour <= 336; hour += 1) {
     steps.push({ t: run + hour * HOUR_MS, stepMs: HOUR_MS, snowIn: 0.1 })
   }
   const payload = describeForecast(
@@ -138,7 +140,7 @@ test('forecast payload exposes model, run, and the four snow windows', () => {
   assert.equal(payload.source.includes('seamless'), false)
   assert.equal(payload.elevationAdjusted, false)
   assert.equal(payload.snowRatio, 10)
-  assert.equal(payload.horizonHours, 240)
+  assert.equal(payload.horizonHours, 336)
   assert.equal(payload.runTime, run)
   assert.equal(payload.asOf, now)
   assert.equal(payload.series, undefined)
@@ -149,9 +151,11 @@ test('forecast payload exposes model, run, and the four snow windows', () => {
   assert.equal(typeof row.snow48, 'number')
   assert.equal(typeof row.snow7d, 'number')
   assert.equal(typeof row.snow10d, 'number')
+  assert.equal(typeof row.snow14d, 'number')
   assert.ok(row.snow48 > row.snow24)
   assert.ok(row.snow7d > row.snow48)
   assert.ok(row.snow10d > row.snow7d)
+  assert.ok(row.snow14d > row.snow10d)
   assert.equal(row.partial, false)
   const detailed = describeForecast(
     { status: 'ready', runTime: run, fetchedAt: now, stations: { 'nwac:43': steps } },
@@ -160,14 +164,14 @@ test('forecast payload exposes model, run, and the four snow windows', () => {
   )
   assert.equal(detailed.series.length, 1)
   assert.equal(detailed.series[0].id, 'nwac:43')
-  assert.equal(detailed.series[0].points.length, 240)
-  assert.deepEqual(Object.keys(detailed.stations[0]).sort(), ['id', 'partial', 'snow10d', 'snow24', 'snow48', 'snow7d'])
+  assert.equal(detailed.series[0].points.length, 336)
+  assert.deepEqual(Object.keys(detailed.stations[0]).sort(), ['id', 'partial', 'snow10d', 'snow14d', 'snow24', 'snow48', 'snow7d'])
 })
 
-test('the cumulative forecast line matches the map totals at 24h, 48h, 7d, and 10d', () => {
+test('the cumulative forecast line matches the map totals at 24h, 48h, 7d, 10d, and 14d', () => {
   const now = Date.parse('2026-12-10T01:00:00Z')
   const steps = []
-  for (let hour = 1; hour <= 240; hour += 1) {
+  for (let hour = 1; hour <= 336; hour += 1) {
     steps.push({ t: now + hour * HOUR_MS, stepMs: HOUR_MS, snowIn: hour % 5 === 0 ? 0 : 0.2 + (hour % 3) * 0.05 })
   }
   const payload = describeForecast(
@@ -184,6 +188,7 @@ test('the cumulative forecast line matches the map totals at 24h, 48h, 7d, and 1
     ['snow48', 48],
     ['snow7d', 168],
     ['snow10d', 240],
+    ['snow14d', 336],
   ]) {
     const point = series.find((item) => item.t === now + hours * HOUR_MS)
     assert.ok(point, key)
@@ -210,13 +215,13 @@ test('GFS publishes a partial run at 24 hours and at 72 hours', async () => {
   })
   assert.deepEqual(
     partials.map((record) => record.hoursReceived),
-    [24, 56],
+    [24, 56, 112],
   )
   assert.equal(partials.every((record) => record.partial && record.status === 'ready'), true)
   assert.equal(fetched.partial, false)
   assert.equal(fetched.hoursReceived, forecastLeadHours().length)
-  assert.equal(forecastLeadHours().length, 112)
-  assert.equal(fetched.stations['nwac:43'].at(-1).t, cycle.runTime + 240 * HOUR_MS)
+  assert.equal(forecastLeadHours().length, 144)
+  assert.equal(fetched.stations['nwac:43'].at(-1).t, cycle.runTime + 336 * HOUR_MS)
 })
 
 test('the forecast route is served beside the existing API', () => {

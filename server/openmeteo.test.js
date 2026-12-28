@@ -42,6 +42,7 @@ test('AIFS native steps are 6 hours and the Open-Meteo URL asks for that model',
   assert.equal(steps[0].gustMph, null)
   const url = openMeteoUrl('ecmwf_aifs025_single', [{ lat: 45.33, lon: -121.67 }])
   assert.match(url, /models=ecmwf_aifs025_single/)
+  assert.match(url, /forecast_days=14/)
   assert.match(url, /temporal_resolution=native/)
   assert.match(url, /snowfall_unit=inch/)
   assert.match(url, /latitude=45.33/)

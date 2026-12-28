@@ -153,6 +153,7 @@ describe('map stat and plot metrics', () => {
       ['24h', 48],
       ['3d', 144],
       ['7d', 336],
+      ['10d', 480],
       ['14d', 672],
     ])
     const observed = []
@@ -187,6 +188,7 @@ describe('map stat and plot metrics', () => {
     expect(widths[0]).toBeLessThan(widths[1])
     expect(widths[1]).toBeLessThan(widths[2])
     expect(widths[2]).toBeLessThan(widths[3])
+    expect(widths[3]).toBeLessThan(widths[4])
   })
 
   it('maps the plot ranges onto hour windows', () => {
@@ -194,8 +196,10 @@ describe('map stat and plot metrics', () => {
       ['24h', 24],
       ['3d', 72],
       ['7d', 168],
+      ['10d', 240],
       ['14d', 336],
     ])
+    expect(hoursFor('10d')).toBe(240)
     expect(hoursFor('14d')).toBe(336)
     expect(hoursFor('nope')).toBe(168)
   })

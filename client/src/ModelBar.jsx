@@ -1,8 +1,6 @@
 import { RANGES } from './format'
 import { FORECAST_MODELS } from './models'
 
-const BAR_RANGES = RANGES.filter((item) => item.id !== '14d')
-
 export default function ModelBar({ model, models, onModel, status, range, onRange }) {
   return (
     <div className="model-bar">
@@ -33,7 +31,7 @@ export default function ModelBar({ model, models, onModel, status, range, onRang
           })}
         </div>
         <div className="segmented range-switch" role="group" aria-label="Time range" data-testid="range-switch">
-          {BAR_RANGES.map((item) => (
+          {RANGES.map((item) => (
             <button
               key={item.id}
               type="button"

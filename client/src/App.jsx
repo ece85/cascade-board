@@ -395,7 +395,6 @@ export default function App() {
             metrics={state.metrics}
             range={state.range}
             onToggle={toggle}
-            onRange={(range) => patch({ range })}
             onMetrics={toggleMetric}
             onOpen={(open) => patch({ open })}
             limitMsg={limitMsg}

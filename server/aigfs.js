@@ -14,12 +14,13 @@ import { fetchOpenMeteo as fetchOpenMeteoReal } from './openmeteo.js'
 // graphcastgfs NOMADS tree returns 403, and noaa-nws-graphcastgfs-pds has no
 // current graphcast.YYYYMMDD objects). The operational successor on that
 // same bucket is AIGFS v1.1: GraphCast fine-tuned on GDAS, global 0.25°,
-// 6-hourly out to 10 days. Surface files are aigfs.tCCz.sfc.fFFF.grib2.
+// 6-hourly out to 16 days. This ingest reads through 14 days (336 hours).
+// Surface files are aigfs.tCCz.sfc.fFFF.grib2.
 
 export const AIGFS_MODEL_ID = 'graphcast025'
 export const AIGFS_OPEN_METEO_MODEL = 'ncep_aigfs025'
-export const AIGFS_HORIZON_HOURS = 240
-export const AIGFS_PARTIAL_HOURS = [24, 72]
+export const AIGFS_HORIZON_HOURS = 336
+export const AIGFS_PARTIAL_HOURS = [24, 72, 240]
 export const AIGFS_FIELD_NOTE = 'no gusts or freezing level'
 export const AIGFS_SNOW_NOTE =
   'Snow is 10:1 from precipitation while 2 m temperature is at or below freezing. AIGFS does not publish categorical snow, gusts, or a freezing level, so gust and freezing-level series stay empty.'

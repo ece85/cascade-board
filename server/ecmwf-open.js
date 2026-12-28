@@ -60,7 +60,7 @@ export function ecmwfKind(modelId) {
   return String(modelId).includes('aifs') ? 'aifs' : 'ifs'
 }
 
-export function ecmwfLeadHours(kind, horizon = 240) {
+export function ecmwfLeadHours(kind, horizon = 336) {
   const hours = []
   if (kind === 'aifs') {
     for (let hour = 6; hour <= horizon; hour += 6) hours.push(hour)

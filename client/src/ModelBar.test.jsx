@@ -66,7 +66,7 @@ describe('forecast model switch', () => {
     ).toMatch(/Google AI \(AIGFS\) · .+ · NOAA NOMADS · no gusts or freezing level$/)
   })
 
-  it('shows 24h, 3d, and 7d beside the model pills and switches the range', () => {
+  it('shows 24h, 3d, 7d, 10d, and 14d beside the model pills and switches the range', () => {
     let range = '7d'
     const view = () =>
       createElement(ModelBar, {
@@ -82,9 +82,8 @@ describe('forecast model switch', () => {
     const { rerender } = render(view())
     const group = screen.getByTestId('range-switch')
     expect(group.getAttribute('aria-label')).toBe('Time range')
-    expect([...group.querySelectorAll('button')].map((button) => button.textContent)).toEqual(['24h', '3d', '7d'])
+    expect([...group.querySelectorAll('button')].map((button) => button.textContent)).toEqual(['24h', '3d', '7d', '10d', '14d'])
     expect(screen.getByTestId('model-switch').contains(screen.getByRole('button', { name: '24h' }))).toBe(false)
-    expect(screen.queryByRole('button', { name: '14d' })).toBeNull()
     expect(screen.getByRole('button', { name: '7d' }).getAttribute('aria-pressed')).toBe('true')
     fireEvent.click(screen.getByRole('button', { name: '24h' }))
     expect(range).toBe('24h')
@@ -93,5 +92,11 @@ describe('forecast model switch', () => {
     expect(screen.getByRole('button', { name: '7d' }).getAttribute('aria-pressed')).toBe('false')
     fireEvent.click(screen.getByRole('button', { name: '3d' }))
     expect(range).toBe('3d')
+    rerender(view())
+    fireEvent.click(screen.getByRole('button', { name: '10d' }))
+    expect(range).toBe('10d')
+    rerender(view())
+    fireEvent.click(screen.getByRole('button', { name: '14d' }))
+    expect(range).toBe('14d')
   })
 })

@@ -43,6 +43,15 @@ describe('Pacific 12-hour axis', () => {
     expect(tickStepHours(14 * 24, 640)).toBe(24)
     expect(tickStepHours(20 * 24, 640)).toBe(48)
     expect(tickStepHours(28 * 24, 640)).toBe(72)
+    const tenDay = timeAxisMarks(pacificWallTime(2026, 12, 13, 6), pacificWallTime(2026, 12, 13, 6) + 20 * 24 * HOUR, {
+      plotWidth: 700,
+    })
+    expect(tenDay.stepHours).toBe(48)
+    expect(tenDay.every((mark) => mark.hour === 0)).toBe(true)
+    const fourteenDay = timeAxisMarks(pacificWallTime(2026, 12, 1, 8), pacificWallTime(2026, 12, 1, 8) + 28 * 24 * HOUR, {
+      plotWidth: 700,
+    })
+    expect(fourteenDay.stepHours).toBe(72)
     const t0 = pacificWallTime(2026, 12, 14, 2)
     const close = timeAxisMarks(t0, t0 + 8 * HOUR, { plotWidth: 640 })
     expect(close.stepHours).toBe(1)
