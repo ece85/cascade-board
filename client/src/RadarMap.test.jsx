@@ -37,25 +37,56 @@ beforeEach(() => {
   resetRadarShare()
   vi.stubGlobal(
     'fetch',
-    vi.fn(async () => ({
+    vi.fn(async (url) => ({
       ok: true,
-      json: async () => ({
-        ...DEFAULT_RADAR,
-        observedAt: '2026-12-29T16:04:00.000Z',
-        typeObservedAt: '2026-12-29T16:04:00.000Z',
-        intensityObservedAt: '2026-12-29T16:03:50.000Z',
-        frames: ['2026-12-29T16:02:00.000Z', '2026-12-29T16:04:00.000Z'],
-        intensityFrames: ['2026-12-29T16:01:40.000Z', '2026-12-29T16:03:50.000Z'],
-        fill: {
-          kind: 'tms',
-          url: 'https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/hrrr::REFP-F0120-202612291600/{z}/{x}/{y}.png',
-          validAt: new Date().toISOString(),
-          legend: [
-            { id: 'rain', label: 'Rain', color: '#228a44' },
-            { id: 'snow', label: 'Snow', color: '#0080aa' },
-          ],
-        },
-      }),
+      json: async () => {
+        if (String(url).includes('/api/radar-lapse')) {
+          return {
+            status: 'ready',
+            hours: 12,
+            stepMinutes: 10,
+            frameMs: 5000,
+            typeIncluded: false,
+            sourceLabel: 'Iowa Environmental Mesonet MRMS composite reflectivity archive',
+            intensityUrl: 'https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/mrms::lcref-{stamp}/{z}/{x}/{y}.png',
+            frames: [
+              {
+                time: '2026-12-29T04:00:00.000Z',
+                stamp: '202612290400',
+                fill: {
+                  url: 'https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/hrrr::REFP-F0000-202612290400/{z}/{x}/{y}.png',
+                  validAt: '2026-12-29T04:00:00.000Z',
+                },
+              },
+              {
+                time: '2026-12-29T16:00:00.000Z',
+                stamp: '202612291600',
+                fill: {
+                  url: 'https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/hrrr::REFP-F0000-202612291600/{z}/{x}/{y}.png',
+                  validAt: '2026-12-29T16:00:00.000Z',
+                },
+              },
+            ],
+          }
+        }
+        return {
+          ...DEFAULT_RADAR,
+          observedAt: '2026-12-29T16:04:00.000Z',
+          typeObservedAt: '2026-12-29T16:04:00.000Z',
+          intensityObservedAt: '2026-12-29T16:03:50.000Z',
+          frames: ['2026-12-29T16:02:00.000Z', '2026-12-29T16:04:00.000Z'],
+          intensityFrames: ['2026-12-29T16:01:40.000Z', '2026-12-29T16:03:50.000Z'],
+          fill: {
+            kind: 'tms',
+            url: 'https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/hrrr::REFP-F0120-202612291600/{z}/{x}/{y}.png',
+            validAt: new Date().toISOString(),
+            legend: [
+              { id: 'rain', label: 'Rain', color: '#228a44' },
+              { id: 'snow', label: 'Snow', color: '#0080aa' },
+            ],
+          },
+        }
+      },
     })),
   )
 })
@@ -121,6 +152,30 @@ describe('station radar map', () => {
     expect(map.getAttribute('data-touch-zoom')).toBe('true')
     expect(screen.getByTestId('radar-map').className).toMatch(/is-compact/)
     expect(screen.getByRole('button', { name: 'Reset view' })).toBeTruthy()
+  })
+
+  it('plays a 12-hour intensity archive and Stop returns to the live view', async () => {
+    render(<RadarMap station={station} reach={reach} compact active />)
+    expect(screen.getByRole('button', { name: 'Play 12 hours' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Play recent loop' })).toBeNull()
+    await waitFor(() => {
+      expect(screen.getByTestId('radar-time').textContent).toMatch(/Observed/)
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Play 12 hours' }))
+    await waitFor(() => {
+      expect(screen.getByTestId('radar-lapse-note').textContent).toMatch(/precip type is not in the archive/)
+      expect(screen.getByTestId('radar-time').textContent).toMatch(/Frame/)
+      expect(screen.getByTestId('radar-time').textContent).toMatch(/P[DS]T/)
+      const tiles = screen.getAllByTestId('tile-layer').map((node) => node.getAttribute('data-url') || '')
+      expect(tiles.some((url) => url.includes('mrms::lcref-202612290400'))).toBe(true)
+      expect(tiles.some((url) => url.includes('hrrr::REFP-F0000-202612290400'))).toBe(true)
+    })
+    expect(screen.queryByTestId('wms-layer')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Stop' }))
+    await waitFor(() => {
+      expect(screen.getByTestId('radar-time').textContent).toMatch(/Observed/)
+      expect(screen.getAllByTestId('wms-layer').length).toBeGreaterThan(0)
+    })
   })
 
   it('can show precip type without inventing it from intensity', async () => {

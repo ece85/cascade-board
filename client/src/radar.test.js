@@ -6,6 +6,7 @@ import {
   fillFromHrrrMeta,
   fillIsCurrent,
   frameAt,
+  lapseTileUrl,
   hrrrMinuteNear,
   motionFromForecast,
   reachDisplay,
@@ -108,6 +109,12 @@ describe('radar helpers', () => {
         now,
       ),
     ).toBe(false)
+  })
+
+  it('builds an archived intensity tile URL from the lapse stamp', () => {
+    expect(lapseTileUrl('https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/mrms::lcref-{stamp}/{z}/{x}/{y}.png', '202612290950')).toMatch(
+      /mrms::lcref-202612290950/,
+    )
   })
 
   it('reads the selected loop frame', () => {

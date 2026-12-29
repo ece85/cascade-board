@@ -10,6 +10,7 @@ import {
   compassLabel,
   fillIsCurrent,
   frameAt,
+  lapseTileUrl,
   loadClientHrrrFill,
   radarTimeMs,
   reachDisplay,
@@ -17,13 +18,15 @@ import {
 } from './radar'
 
 const REFRESH_MS = 2 * 60 * 1000
-const LOOP_MS = 700
 const TILE_FAIL_LIMIT = 4
+const DEFAULT_LAPSE_MS = 500
 
 let radarShare = { at: 0, promise: null }
+let lapseShare = { at: 0, promise: null }
 
 export function resetRadarShare() {
   radarShare = { at: 0, promise: null }
+  lapseShare = { at: 0, promise: null }
 }
 
 function loadSharedRadar() {
@@ -35,6 +38,15 @@ function loadSharedRadar() {
       .catch(() => DEFAULT_RADAR),
   }
   return radarShare.promise
+}
+
+function loadSharedLapse() {
+  if (lapseShare.promise && Date.now() - lapseShare.at < 60 * 1000) return lapseShare.promise
+  lapseShare = {
+    at: Date.now(),
+    promise: fetch('/api/radar-lapse').then((response) => response.json()),
+  }
+  return lapseShare.promise
 }
 
 function ResizeRadar({ active }) {
@@ -125,18 +137,28 @@ export default function RadarMap({ station, reach, compact = false, active = tru
   const [mode, setMode] = useState('both')
   const [frame, setFrame] = useState(-1)
   const [playing, setPlaying] = useState(false)
+  const [lapse, setLapse] = useState(null)
+  const [lapseIndex, setLapseIndex] = useState(0)
+  const [lapseOn, setLapseOn] = useState(false)
+  const [lapseError, setLapseError] = useState('')
   const [host, setHost] = useState('primary')
   const [typeFailed, setTypeFailed] = useState(false)
   const [intensityFailed, setIntensityFailed] = useState(false)
   const [fillFailed, setFillFailed] = useState(false)
+  const [lapseFillFailed, setLapseFillFailed] = useState(false)
   const [resetNonce, setResetNonce] = useState(0)
   const typeErrors = useRef(0)
   const intensityErrors = useRef(0)
   const fillErrors = useRef(0)
+  const lapseOnRef = useRef(false)
   const frames = radar.frames || []
   const frameIndex = frame < 0 ? Math.max(0, frames.length - 1) : frame
   const times = frameAt(radar, frames.length ? frameIndex : -1)
-  const observedMs = radarTimeMs(times.typeTime || times.intensityTime || radar.observedAt)
+  const lapseFrames = lapse?.frames || []
+  const lapseFrame = lapseOn && lapseFrames.length ? lapseFrames[Math.max(0, Math.min(lapseFrames.length - 1, lapseIndex))] : null
+  const observedMs = lapseFrame
+    ? radarTimeMs(lapseFrame.time)
+    : radarTimeMs(times.typeTime || times.intensityTime || radar.observedAt)
   const place = station && Number.isFinite(Number(station.lat)) && Number.isFinite(Number(station.lon)) ? station : null
   const view = reach || (place ? reachForStation(place) : null)
 
@@ -158,7 +180,7 @@ export default function RadarMap({ station, reach, compact = false, active = tru
         typeErrors.current = 0
         intensityErrors.current = 0
         fillErrors.current = 0
-        setFrame(-1)
+        if (!lapseOnRef.current) setFrame(-1)
       }
     }
     load()
@@ -173,15 +195,50 @@ export default function RadarMap({ station, reach, compact = false, active = tru
   }, [active])
 
   useEffect(() => {
-    if (!playing || frames.length < 2) return undefined
-    const timer = setInterval(() => {
-      setFrame((current) => {
-        const next = (current < 0 ? frames.length - 1 : current) + 1
-        return next >= frames.length ? 0 : next
-      })
-    }, LOOP_MS)
-    return () => clearInterval(timer)
-  }, [playing, frames.length])
+    lapseOnRef.current = lapseOn
+  }, [lapseOn])
+
+  useEffect(() => {
+    setLapseFillFailed(false)
+  }, [lapseIndex, lapseOn])
+
+  useEffect(() => {
+    if (!playing || !lapseOn || lapseFrames.length < 2) return undefined
+    const delay = lapse?.frameMs || DEFAULT_LAPSE_MS
+    if (lapseIndex >= lapseFrames.length - 1) {
+      const timer = setTimeout(() => {
+        setPlaying(false)
+        setLapseOn(false)
+      }, delay)
+      return () => clearTimeout(timer)
+    }
+    const timer = setTimeout(() => setLapseIndex((current) => current + 1), delay)
+    return () => clearTimeout(timer)
+  }, [playing, lapseOn, lapseIndex, lapseFrames.length, lapse?.frameMs])
+
+  async function startLapse() {
+    setLapseError('')
+    try {
+      const payload = lapse?.frames?.length ? lapse : await loadSharedLapse()
+      if (!payload?.frames?.length) throw new Error('No archived radar frames')
+      setLapse(payload)
+      setLapseIndex(0)
+      setLapseFillFailed(false)
+      setLapseOn(true)
+      setPlaying(true)
+    } catch {
+      setLapseError('The 12-hour radar archive did not load')
+      setPlaying(false)
+      setLapseOn(false)
+    }
+  }
+
+  function stopLapse() {
+    setPlaying(false)
+    setLapseOn(false)
+    setLapseIndex(0)
+    setLapseFillFailed(false)
+  }
 
   const usingFallbackHost = host === 'fallback' && radar.fallback
   const typeLayer = typeFailed ? null : usingFallbackHost ? radar.fallback.type : radar.type
@@ -190,15 +247,24 @@ export default function RadarMap({ station, reach, compact = false, active = tru
     : usingFallbackHost
       ? radar.fallback.intensity || radar.intensity
       : radar.intensity
-  const showType = Boolean(typeLayer) && (mode === 'both' || mode === 'type')
-  const showIntensity = Boolean(intensityLayer) && (mode === 'both' || mode === 'intensity' || !showType)
-  const fill = !fillFailed && fillIsCurrent(radar.fill) ? radar.fill : null
+  const showType = !lapseOn && Boolean(typeLayer) && (mode === 'both' || mode === 'type')
+  const showIntensity = lapseOn
+    ? Boolean(lapseFrame)
+    : Boolean(intensityLayer) && (mode === 'both' || mode === 'intensity' || !showType)
+  const liveFill = !fillFailed && fillIsCurrent(radar.fill) ? radar.fill : null
+  const lapseFill = lapseOn && !lapseFillFailed && lapseFrame?.fill?.url ? lapseFrame.fill : null
+  const fill = lapseOn ? lapseFill : liveFill
   const fillMs = radarTimeMs(fill?.validAt)
-  const sourceLabel = intensityFailed
-    ? radar.intensityFallback?.label || 'NEXRAD mosaic'
-    : usingFallbackHost
-      ? radar.fallback.sourceLabel
-      : radar.sourceLabel
+  const lapseUrl = lapseFrame ? lapseTileUrl(lapse?.intensityUrl, lapseFrame.stamp) : null
+  const nextLapse = lapseOn && playing && lapseFrames[lapseIndex + 1] ? lapseFrames[lapseIndex + 1] : null
+  const nextLapseUrl = nextLapse ? lapseTileUrl(lapse?.intensityUrl, nextLapse.stamp) : null
+  const sourceLabel = lapseOn
+    ? lapse?.sourceLabel || 'Iowa Environmental Mesonet MRMS composite reflectivity archive'
+    : intensityFailed
+      ? radar.intensityFallback?.label || 'NEXRAD mosaic'
+      : usingFallbackHost
+        ? radar.fallback.sourceLabel
+        : radar.sourceLabel
 
   function onTypeError() {
     typeErrors.current += 1
@@ -223,6 +289,10 @@ export default function RadarMap({ station, reach, compact = false, active = tru
   }
 
   function onFillError() {
+    if (lapseOn) {
+      setLapseFillFailed(true)
+      return
+    }
     fillErrors.current += 1
     if (fillErrors.current < TILE_FAIL_LIMIT) return
     setFillFailed(true)
@@ -251,13 +321,27 @@ export default function RadarMap({ station, reach, compact = false, active = tru
         <div>
           <h2>Radar</h2>
           <p className="radar-time" data-testid="radar-time">
-            {observedMs ? `Observed ${fmtWhen(observedMs)}` : 'Waiting for the latest radar scan'}
+            {lapseOn && observedMs
+              ? `Frame ${fmtWhen(observedMs)}`
+              : observedMs
+                ? `Observed ${fmtWhen(observedMs)}`
+                : 'Waiting for the latest radar scan'}
           </p>
           <p className="radar-fill-time" data-testid="radar-fill-time">
-            {fillMs
-              ? `HRRR model valid ${fmtWhen(fillMs)}`
-              : 'No current offshore fill · coverage ends where radar echoes stop'}
+            {lapseOn
+              ? fillMs
+                ? `HRRR model valid ${fmtWhen(fillMs)}`
+                : 'Offshore model fill is hidden for this archive frame'
+              : fillMs
+                ? `HRRR model valid ${fmtWhen(fillMs)}`
+                : 'No current offshore fill · coverage ends where radar echoes stop'}
           </p>
+          {lapseOn && (
+            <p className="radar-lapse-note" data-testid="radar-lapse-note">
+              12-hour intensity loop · precip type is not in the archive
+            </p>
+          )}
+          {lapseError && <p className="radar-lapse-note">{lapseError}</p>}
           <p className="radar-reach" data-testid="radar-reach">
             {shown.hours} h reach {reachMiles} mi · {reachSpeed} mph from {fromLabel}
             {view.clamped ? ' · speed limited to 10–60 mph' : ''}
@@ -298,11 +382,26 @@ export default function RadarMap({ station, reach, compact = false, active = tru
               key={`hrrr-${fill.url}`}
               url={fill.url}
               opacity={0.62}
-              attribution={fill.attribution}
+              attribution={fill.attribution || 'NOAA HRRR simulated reflectivity with precip type, Iowa Environmental Mesonet'}
               eventHandlers={{ tileerror: onFillError }}
             />
           )}
-          {showIntensity && intensityLayer?.kind === 'wms' && (
+          {lapseOn && lapseUrl && (
+            <TileLayer
+              key={`lapse-${lapseFrame.stamp}`}
+              url={lapseUrl}
+              opacity={0.82}
+              attribution={lapse?.sourceLabel}
+            />
+          )}
+          {nextLapseUrl && (
+            <TileLayer
+              key={`lapse-next-${nextLapse.stamp}`}
+              url={nextLapseUrl}
+              opacity={0}
+            />
+          )}
+          {!lapseOn && showIntensity && intensityLayer?.kind === 'wms' && (
             <WMSTileLayer
               key={`intensity-${intensityLayer.url}-${times.intensityTime || 'latest'}`}
               url={intensityLayer.url}
@@ -315,7 +414,7 @@ export default function RadarMap({ station, reach, compact = false, active = tru
               eventHandlers={{ tileerror: onIntensityError }}
             />
           )}
-          {showIntensity && intensityLayer?.kind === 'tms' && (
+          {!lapseOn && showIntensity && intensityLayer?.kind === 'tms' && (
             <TileLayer
               key={`iem-${intensityLayer.url}`}
               url={intensityLayer.url}
@@ -354,7 +453,47 @@ export default function RadarMap({ station, reach, compact = false, active = tru
           <FitReach station={place} reach={view} resetNonce={resetNonce} />
           <MapGestures compact={compact} />
         </MapContainer>
+        <div className="radar-play-overlay">
+          <button
+            type="button"
+            className="radar-loop"
+            aria-pressed={playing}
+            onClick={() => {
+              if (!lapseOn) {
+                startLapse()
+                return
+              }
+              setPlaying((value) => !value)
+            }}
+          >
+            {playing ? 'Pause' : lapseOn ? 'Play' : 'Play 12 hours'}
+          </button>
+          {lapseOn && (
+            <button type="button" className="radar-loop" onClick={stopLapse}>
+              Stop
+            </button>
+          )}
+        </div>
       </div>
+      {lapseOn && lapseFrames.length > 1 && (
+        <div className="radar-lapse-bar">
+          <label>
+            Frame time
+            <input
+              type="range"
+              min="0"
+              max={lapseFrames.length - 1}
+              value={lapseIndex}
+              aria-label="Radar frame"
+              onChange={(event) => {
+                setPlaying(false)
+                setLapseIndex(Number(event.target.value))
+              }}
+            />
+          </label>
+          <span data-testid="radar-lapse-time">{observedMs ? fmtWhen(observedMs) : ''}</span>
+        </div>
+      )}
       <div className="radar-legend" data-testid="radar-legend">
         <div className="radar-legend-block">
           <strong>Intensity</strong>
@@ -396,29 +535,18 @@ export default function RadarMap({ station, reach, compact = false, active = tru
           {sourceLabel}
           {typeFailed || !typeLayer ? ' · precip type unavailable' : ''}
           {intensityFailed ? ' · intensity fallback' : ''}
-          {fill
-            ? ' · HRRR model fill offshore, not observed radar · model coverage ends near 126°W'
-            : ' · radar coverage ends where echoes stop'}
+          {lapseOn
+            ? ' · 12-hour archive is intensity only · precip type is not included'
+            : fill
+              ? ' · HRRR model fill offshore, not observed radar · model coverage ends near 126°W'
+              : ' · radar coverage ends where echoes stop'}
         </p>
-        {frames.length > 1 && (
-          <button
-            type="button"
-            className="radar-loop"
-            aria-pressed={playing}
-            onClick={() => {
-              setPlaying((value) => !value)
-              if (playing) setFrame(-1)
-            }}
-          >
-            {playing ? 'Pause loop' : 'Play recent loop'}
-          </button>
-        )}
       </div>
       <p className="radar-attr">
         {fill
           ? `${radar.sourceLabel || DEFAULT_RADAR.sourceLabel} via NCEP OpenGeo. Offshore fill: NOAA HRRR simulated reflectivity with precip type, Iowa Environmental Mesonet. The HRRR colors are a current model forecast of precip type, not an observation.`
           : `${radar.attribution || DEFAULT_RADAR.attribution} No sufficiently current offshore fill is drawn.`}{' '}
-        The dashed ring is the 2-hour travel distance. The view keeps that upstream reach in frame. Reset view returns to that extent.
+        The dashed ring is the 2-hour travel distance. The view keeps that upstream reach in frame. Reset view returns to that extent. Play 12 hours animates archived intensity and then Stop returns to the live view.
       </p>
     </section>
   )

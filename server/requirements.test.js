@@ -30,6 +30,8 @@ test('plots radar metadata is served from /api/radar', () => {
   const source = fs.readFileSync(new URL('./index.js', import.meta.url), 'utf8')
   assert.match(source, /app\.get\('\/api\/radar'/)
   assert.match(source, /loadRadar/)
+  assert.match(source, /app\.get\('\/api\/radar-lapse'/)
+  assert.match(source, /radarLapse/)
   assert.match(source, /app\.get\('\/api\/storm-motion'/)
   assert.match(source, /loadStormMotion/)
 })

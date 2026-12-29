@@ -9,6 +9,7 @@ import { cleanErrorMessage } from './forecast-keep.js'
 import { bustForecast, forecastHealth, forecastPayload, prioritizeForecast, requestEcmwf, startForecast } from './forecast.js'
 import { getNwacStations } from './nwac.js'
 import { loadRadar } from './radar.js'
+import { radarLapse } from './radar-lapse.js'
 import { loadStormMotion, parsePoints } from './storm-motion.js'
 import { refreshPlotted } from './refresh.js'
 import { loadSeries } from './series.js'
@@ -188,6 +189,10 @@ app.get('/api/radar', async (_req, res) => {
   } catch (error) {
     res.status(502).json({ error: cleanErrorMessage(error), status: 'error' })
   }
+})
+
+app.get('/api/radar-lapse', (_req, res) => {
+  res.json(radarLapse())
 })
 
 app.get('/api/storm-motion', async (req, res) => {

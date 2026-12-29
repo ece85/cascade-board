@@ -296,6 +296,11 @@ export function radarTimeMs(value) {
   return Number.isFinite(ms) ? ms : null
 }
 
+export function lapseTileUrl(template, stamp) {
+  if (!template || !stamp) return null
+  return String(template).replace('{stamp}', stamp)
+}
+
 export function frameAt(radar, index) {
   const frames = radar?.frames || []
   if (!frames.length) {
