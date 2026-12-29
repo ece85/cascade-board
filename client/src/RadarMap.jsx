@@ -321,7 +321,7 @@ export default function RadarMap({ station, reach, compact = false, active = tru
           <Circle
             center={[place.lat, place.lon]}
             radius={ringMiles * 1609.34}
-            pathOptions={{ color: '#f4e7c5', weight: 1.5, fillOpacity: 0.04, dashArray: '6 6' }}
+            pathOptions={{ color: '#fff4cc', weight: 2.5, opacity: 0.95, fillOpacity: 0.03, dashArray: '7 5' }}
           />
           <CircleMarker
             center={[place.lat, place.lon]}
