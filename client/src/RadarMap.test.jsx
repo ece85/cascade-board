@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import RadarMap from './RadarMap'
+import RadarMap, { resetRadarShare } from './RadarMap'
 import { DEFAULT_RADAR, reachForStation } from './radar'
 
 vi.mock('react-leaflet', () => ({
@@ -32,6 +32,7 @@ const station = { id: 'nwac:43', name: 'Mt. Hood Meadows Base', lat: 45.331, lon
 const reach = reachForStation(station, { speedMph: 40, fromDir: 250, sourceLabel: 'Open-Meteo 700 hPa' })
 
 beforeEach(() => {
+  resetRadarShare()
   vi.stubGlobal(
     'fetch',
     vi.fn(async () => ({
@@ -43,6 +44,15 @@ beforeEach(() => {
         intensityObservedAt: '2026-12-29T16:03:50.000Z',
         frames: ['2026-12-29T16:02:00.000Z', '2026-12-29T16:04:00.000Z'],
         intensityFrames: ['2026-12-29T16:01:40.000Z', '2026-12-29T16:03:50.000Z'],
+        fill: {
+          kind: 'tms',
+          url: 'https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/hrrr::REFP-F0120-202612291600/{z}/{x}/{y}.png',
+          validAt: new Date().toISOString(),
+          legend: [
+            { id: 'rain', label: 'Rain', color: '#228a44' },
+            { id: 'snow', label: 'Snow', color: '#0080aa' },
+          ],
+        },
       }),
     })),
   )
@@ -54,7 +64,7 @@ afterEach(() => {
 })
 
 describe('station radar map', () => {
-  it('shows one station, the 12-hour reach, intensity, precip type, and IMERG', async () => {
+  it('shows one station, the 12-hour reach, intensity, precip type, and current HRRR fill', async () => {
     render(<RadarMap station={station} reach={reach} compact active />)
     expect(screen.getByRole('heading', { name: 'Radar' })).toBeTruthy()
     expect(screen.getByTestId('radar-reach').textContent).toMatch(/12 h reach 480 mi/)
@@ -65,12 +75,41 @@ describe('station radar map', () => {
     await waitFor(() => {
       expect(screen.getByTestId('radar-time').textContent).toMatch(/Observed/)
       expect(screen.getByTestId('radar-time').textContent).toMatch(/P[DS]T/)
+      expect(screen.getByTestId('radar-fill-time').textContent).toMatch(/HRRR model valid/)
+      expect(screen.getByTestId('radar-fill-time').textContent).toMatch(/P[DS]T/)
     })
     const layers = screen.getAllByTestId('wms-layer').map((node) => node.getAttribute('data-layers'))
-    expect(layers).toContain('IMERG_Precipitation_Rate')
+    expect(layers).not.toContain('IMERG_Precipitation_Rate')
     expect(layers).toContain('conus_bref_qcd')
     expect(layers).toContain('conus_pcpn_typ')
-    expect(screen.getByTestId('radar-source').textContent).toMatch(/IMERG/)
+    const tiles = screen.getAllByTestId('tile-layer').map((node) => node.getAttribute('data-url'))
+    expect(tiles.some((url) => url && url.includes('hrrr::REFP-F0120'))).toBe(true)
+    expect(screen.getByTestId('radar-fill-legend').textContent).toMatch(/Snow/)
+    expect(screen.getByTestId('radar-source').textContent).toMatch(/HRRR model fill/)
+    expect(screen.getByTestId('radar-source').textContent).not.toMatch(/IMERG/)
+  })
+
+  it('omits stale offshore fill and says coverage ends there', async () => {
+    fetch.mockImplementation(async () => ({
+      ok: true,
+      json: async () => ({
+        ...DEFAULT_RADAR,
+        observedAt: '2026-12-29T16:04:00.000Z',
+        fill: {
+          kind: 'tms',
+          url: 'https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/hrrr::REFP-F0000-202612281600/{z}/{x}/{y}.png',
+          validAt: '2026-12-28T16:00:00.000Z',
+        },
+      }),
+    }))
+    render(<RadarMap station={station} reach={reach} active />)
+    await waitFor(() => {
+      expect(screen.getByTestId('radar-time').textContent).toMatch(/Observed/)
+      expect(screen.getByTestId('radar-fill-time').textContent).toMatch(/No current offshore fill/)
+      const tiles = screen.getAllByTestId('tile-layer').map((node) => node.getAttribute('data-url') || '')
+      expect(tiles.some((url) => url.includes('hrrr::REFP'))).toBe(false)
+    })
+    expect(screen.getByTestId('radar-source').textContent).toMatch(/coverage ends where echoes stop/)
   })
 
   it('lets a phone scroll the plots instead of dragging the radar map', () => {

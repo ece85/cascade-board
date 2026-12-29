@@ -3,8 +3,10 @@ import {
   DEFAULT_MOTION,
   DEFAULT_RADAR,
   boundsForReach,
+  fillIsCurrent,
   frameAt,
   motionFromForecast,
+  reachDisplay,
   reachForStation,
 } from './radar'
 
@@ -16,9 +18,19 @@ describe('radar helpers', () => {
     expect(reach.miles).toBe(480)
     expect(reach.upstream.lon).toBeLessThan(HOOD.lon)
     const bounds = boundsForReach(HOOD, reach)
-    expect(bounds[0][1]).toBeLessThan(reach.upstream.lon + 0.2)
-    expect(bounds[1][0]).toBeGreaterThan(HOOD.lat - 0.2)
+    expect(bounds[0][1]).toBeLessThan(reach.upstream.lon)
+    expect(bounds[1][1]).toBeGreaterThan(reach.upstream.lon)
+    expect(bounds[1][0]).toBeGreaterThan(reach.upstream.lat)
+    expect(bounds[0][0]).toBeLessThan(reach.upstream.lat)
     expect(bounds[0][0]).toBeLessThan(HOOD.lat)
+  })
+
+  it('keeps the displayed miles consistent with the speed used for the ring', () => {
+    const reach = reachForStation(HOOD, { speedMph: 46.8, fromDir: 205, sourceLabel: 'test' })
+    const shown = reachDisplay(reach)
+    expect(shown.speedMph).toBe(46.8)
+    expect(shown.miles).toBe(Math.round(46.8 * 12))
+    expect(shown.miles).toBe(562)
   })
 
   it('uses the documented default motion and clamps extreme steering speeds', () => {
@@ -45,7 +57,30 @@ describe('radar helpers', () => {
     expect(DEFAULT_RADAR.intensity.layer).toBe('conus_bref_qcd')
     expect(DEFAULT_RADAR.fallback.type.url).toContain('preview-opengeo.ncep.noaa.gov')
     expect(DEFAULT_RADAR.intensityFallback.url).toContain('nexrad-n0q-900913')
-    expect(DEFAULT_RADAR.satellite.layer).toBe('IMERG_Precipitation_Rate')
+    expect(DEFAULT_RADAR.fill).toBeNull()
+    expect(DEFAULT_RADAR.intensityFallback.url).toContain('nexrad-n0q-900913')
+  })
+
+  it('draws offshore fill only when the HRRR valid time is close to now', () => {
+    const now = Date.parse('2026-12-29T18:00:00Z')
+    expect(
+      fillIsCurrent(
+        {
+          url: 'https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/hrrr::REFP-F0120-202612291600/{z}/{x}/{y}.png',
+          validAt: '2026-12-29T18:00:00Z',
+        },
+        now,
+      ),
+    ).toBe(true)
+    expect(
+      fillIsCurrent(
+        {
+          url: 'https://gibs.earthdata.nasa.gov/wms/epsg3857/best/wms.cgi',
+          validAt: '2026-12-28T23:30:00Z',
+        },
+        now,
+      ),
+    ).toBe(false)
   })
 
   it('reads the selected loop frame', () => {

@@ -1,4 +1,5 @@
 import { USER_AGENT } from './http.js'
+import { loadHrrrFill } from './hrrr-fill.js'
 
 export const RADAR_TTL_MS = 90 * 1000
 export const LOOP_FRAMES = 8
@@ -160,6 +161,10 @@ async function readHost(host, fetchImpl) {
 export async function loadRadar({ fetchImpl = fetch, now = Date.now(), force = false } = {}) {
   if (!force && cache.payload && now - cache.at < RADAR_TTL_MS) return cache.payload
 
+  const fillPromise = loadHrrrFill({ fetchImpl, now }).catch((error) => {
+    return { error: error.message }
+  })
+
   const errors = []
   let primary = null
   for (const host of NOAA_HOSTS) {
@@ -214,6 +219,17 @@ export async function loadRadar({ fetchImpl = fetch, now = Date.now(), force = f
       note: 'NOAA MRMS precip type is unavailable. Showing NEXRAD intensity only.',
     }
   }
+
+  const fillResult = await fillPromise
+  if (fillResult?.url) {
+    payload.fill = fillResult
+  } else {
+    payload.fill = null
+    if (fillResult?.error) errors.push(`hrrr: ${fillResult.error}`)
+  }
+  payload.attribution = payload.fill
+    ? `${payload.attribution} Offshore fill: ${payload.fill.attribution}.`
+    : `${payload.attribution} No current offshore fill.`
 
   if (errors.length) payload.errors = errors
   cache = { at: now, payload }

@@ -3,13 +3,15 @@ import { Circle, CircleMarker, MapContainer, TileLayer, Tooltip, WMSTileLayer, Z
 import { fmtWhen, tileLayerProps } from './format'
 import {
   DEFAULT_RADAR,
-  IMERG_LAYER,
+  HRRR_FILL_LEGEND,
   INTENSITY_STOPS,
   TYPE_LEGEND,
   boundsForReach,
   compassLabel,
+  fillIsCurrent,
   frameAt,
   radarTimeMs,
+  reachDisplay,
   reachForStation,
 } from './radar'
 
@@ -18,6 +20,10 @@ const LOOP_MS = 700
 const TILE_FAIL_LIMIT = 4
 
 let radarShare = { at: 0, promise: null }
+
+export function resetRadarShare() {
+  radarShare = { at: 0, promise: null }
+}
 
 function loadSharedRadar() {
   if (radarShare.promise && Date.now() - radarShare.at < 60 * 1000) return radarShare.promise
@@ -44,7 +50,7 @@ function FitReach({ station, reach }) {
   const map = useMap()
   const bounds = useMemo(() => boundsForReach(station, reach), [station, reach])
   useEffect(() => {
-    map.fitBounds(bounds, { padding: [12, 12], maxZoom: 8, animate: false })
+    map.fitBounds(bounds, { padding: [28, 28], maxZoom: 7, animate: false })
   }, [bounds, map])
   return null
 }
@@ -78,7 +84,8 @@ function mergeRadar(data) {
     fallback: data.fallback === undefined ? DEFAULT_RADAR.fallback : data.fallback,
     intensityFallback: data.intensityFallback || DEFAULT_RADAR.intensityFallback,
     typeLegend: data.typeLegend?.length ? data.typeLegend : TYPE_LEGEND,
-    satellite: data.satellite === null ? null : data.satellite || IMERG_LAYER,
+    fill: data.fill?.url ? data.fill : null,
+    fillLegend: data.fill?.legend?.length ? data.fill.legend : data.fillLegend?.length ? data.fillLegend : HRRR_FILL_LEGEND,
   }
 }
 
@@ -90,10 +97,10 @@ export default function RadarMap({ station, reach, compact = false, active = tru
   const [host, setHost] = useState('primary')
   const [typeFailed, setTypeFailed] = useState(false)
   const [intensityFailed, setIntensityFailed] = useState(false)
-  const [satelliteFailed, setSatelliteFailed] = useState(false)
+  const [fillFailed, setFillFailed] = useState(false)
   const typeErrors = useRef(0)
   const intensityErrors = useRef(0)
-  const satelliteErrors = useRef(0)
+  const fillErrors = useRef(0)
   const frames = radar.frames || []
   const frameIndex = frame < 0 ? Math.max(0, frames.length - 1) : frame
   const times = frameAt(radar, frames.length ? frameIndex : -1)
@@ -111,10 +118,10 @@ export default function RadarMap({ station, reach, compact = false, active = tru
         setHost('primary')
         setTypeFailed(false)
         setIntensityFailed(false)
-        setSatelliteFailed(false)
+        setFillFailed(false)
         typeErrors.current = 0
         intensityErrors.current = 0
-        satelliteErrors.current = 0
+        fillErrors.current = 0
         setFrame(-1)
       }
     }
@@ -149,7 +156,8 @@ export default function RadarMap({ station, reach, compact = false, active = tru
       : radar.intensity
   const showType = Boolean(typeLayer) && (mode === 'both' || mode === 'type')
   const showIntensity = Boolean(intensityLayer) && (mode === 'both' || mode === 'intensity' || !showType)
-  const satellite = !satelliteFailed ? radar.satellite || IMERG_LAYER : null
+  const fill = !fillFailed && fillIsCurrent(radar.fill) ? radar.fill : null
+  const fillMs = radarTimeMs(fill?.validAt)
   const sourceLabel = intensityFailed
     ? radar.intensityFallback?.label || 'NEXRAD mosaic'
     : usingFallbackHost
@@ -178,19 +186,21 @@ export default function RadarMap({ station, reach, compact = false, active = tru
     setIntensityFailed(true)
   }
 
-  function onSatelliteError() {
-    satelliteErrors.current += 1
-    if (satelliteErrors.current < TILE_FAIL_LIMIT) return
-    setSatelliteFailed(true)
+  function onFillError() {
+    fillErrors.current += 1
+    if (fillErrors.current < TILE_FAIL_LIMIT) return
+    setFillFailed(true)
   }
 
   if (!active || !place || !view) {
     return <section className="radar-panel" data-testid="radar-map" data-active="false" data-station={station?.id || ''} />
   }
 
-  const reachMiles = Math.round(view.miles)
-  const reachSpeed = Math.round(view.speedMph)
+  const shown = reachDisplay(view)
+  const reachMiles = shown.miles
+  const reachSpeed = Number.isInteger(shown.speedMph) ? String(shown.speedMph) : shown.speedMph.toFixed(1)
   const fromLabel = compassLabel(view.fromDir)
+  const ringMiles = shown.miles
 
   return (
     <section
@@ -206,6 +216,11 @@ export default function RadarMap({ station, reach, compact = false, active = tru
           <h2>Radar</h2>
           <p className="radar-time" data-testid="radar-time">
             {observedMs ? `Observed ${fmtWhen(observedMs)}` : 'Waiting for the latest radar scan'}
+          </p>
+          <p className="radar-fill-time" data-testid="radar-fill-time">
+            {fillMs
+              ? `HRRR model valid ${fmtWhen(fillMs)}`
+              : 'No current offshore fill · coverage ends where radar echoes stop'}
           </p>
           <p className="radar-reach" data-testid="radar-reach">
             12 h reach {reachMiles} mi · {reachSpeed} mph from {fromLabel}
@@ -239,16 +254,13 @@ export default function RadarMap({ station, reach, compact = false, active = tru
           className="radar-leaflet"
         >
           <TileLayer {...tileLayerProps('usgs')} />
-          {satellite && (
-            <WMSTileLayer
-              key={`imerg-${satellite.url}`}
-              url={satellite.url}
-              layers={satellite.layer}
-              format="image/png"
-              transparent
-              version="1.1.1"
-              opacity={0.55}
-              eventHandlers={{ tileerror: onSatelliteError }}
+          {fill && (
+            <TileLayer
+              key={`hrrr-${fill.url}`}
+              url={fill.url}
+              opacity={0.62}
+              attribution={fill.attribution}
+              eventHandlers={{ tileerror: onFillError }}
             />
           )}
           {showIntensity && intensityLayer?.kind === 'wms' && (
@@ -288,7 +300,7 @@ export default function RadarMap({ station, reach, compact = false, active = tru
           )}
           <Circle
             center={[place.lat, place.lon]}
-            radius={view.miles * 1609.34}
+            radius={ringMiles * 1609.34}
             pathOptions={{ color: '#f4e7c5', weight: 1.5, fillOpacity: 0.04, dashArray: '6 6' }}
           />
           <CircleMarker
@@ -325,13 +337,29 @@ export default function RadarMap({ station, reach, compact = false, active = tru
             ))}
           </ul>
         </div>
+        {fill && (
+          <div className="radar-legend-block" data-testid="radar-fill-legend">
+            <strong>HRRR model fill</strong>
+            <ul>
+              {(radar.fillLegend || HRRR_FILL_LEGEND).map((item) => (
+                <li key={item.id}>
+                  <i style={{ background: item.color }} />
+                  {item.label}
+                </li>
+              ))}
+            </ul>
+            <span>Model reflectivity colors, not the observed radar scale</span>
+          </div>
+        )}
       </div>
       <div className="radar-foot">
         <p data-testid="radar-source">
           {sourceLabel}
           {typeFailed || !typeLayer ? ' · precip type unavailable' : ''}
           {intensityFailed ? ' · intensity fallback' : ''}
-          {satellite ? ' · IMERG satellite rate offshore' : ' · radar coverage ends where echoes stop'}
+          {fill
+            ? ' · HRRR model fill offshore, not observed radar · model coverage ends near 126°W'
+            : ' · radar coverage ends where echoes stop'}
         </p>
         {frames.length > 1 && (
           <button
@@ -348,8 +376,11 @@ export default function RadarMap({ station, reach, compact = false, active = tru
         )}
       </div>
       <p className="radar-attr">
-        {radar.attribution || DEFAULT_RADAR.attribution} IMERG is a satellite precipitation rate, not radar and not precip type.
-        The dashed ring is the 12-hour travel distance. The view is biased upstream.
+        {radar.attribution || DEFAULT_RADAR.attribution}{' '}
+        {fill
+          ? 'The HRRR colors are a current model forecast of precip type, not an observation.'
+          : 'No sufficiently current offshore fill is drawn.'}{' '}
+        The dashed ring is the 12-hour travel distance. The view keeps that upstream reach in frame.
       </p>
     </section>
   )

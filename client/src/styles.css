@@ -278,7 +278,7 @@ aside {
   margin-bottom: 10px;
 }
 .radar-head h2 { margin: 0; font-size: 18px; }
-.radar-time, .radar-reach, .radar-foot p, .radar-attr, .radar-legend span {
+.radar-time, .radar-fill-time, .radar-reach, .radar-foot p, .radar-attr, .radar-legend span {
   margin: 4px 0 0;
   color: var(--muted);
   font-size: 12px;
@@ -299,7 +299,7 @@ aside {
 }
 .radar-legend {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, 1.2fr);
   gap: 10px;
   margin-top: 10px;
 }
@@ -338,7 +338,7 @@ aside {
 }
 .radar-loop { min-height: 36px; }
 .radar-panel { margin: 0 0 12px; }
-.radar-panel.is-compact .radar-map { height: 210px; }
+.radar-panel.is-compact .radar-map { height: 280px; }
 .radar-panel.is-compact { padding: 10px; }
 .radar-panel.is-compact .radar-legend { grid-template-columns: 1fr; }
 .radar-panel.is-compact .radar-modes button,

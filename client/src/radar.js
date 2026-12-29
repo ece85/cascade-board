@@ -16,13 +16,14 @@ export const INTENSITY_STOPS = [
   { dbz: 65, color: '#ff00ff' },
 ]
 
-export const IMERG_LAYER = {
-  kind: 'wms',
-  url: 'https://gibs.earthdata.nasa.gov/wms/epsg3857/best/wms.cgi',
-  layer: 'IMERG_Precipitation_Rate',
-  label: 'GPM IMERG satellite precip rate',
-  attribution: 'NASA GIBS / GPM IMERG',
-}
+export const HRRR_FILL_LEGEND = [
+  { id: 'rain', label: 'Rain', color: '#228a44' },
+  { id: 'snow', label: 'Snow', color: '#0080aa' },
+  { id: 'frzr', label: 'Freezing rain', color: '#d11e1f' },
+  { id: 'icep', label: 'Ice pellets', color: '#6e58a7' },
+]
+
+export const FILL_MAX_SKEW_MS = 90 * 60 * 1000
 
 export const DEFAULT_RADAR = {
   status: 'ready',
@@ -61,9 +62,10 @@ export const DEFAULT_RADAR = {
     label: 'Iowa Environmental Mesonet NEXRAD mosaic',
   },
   typeLegend: TYPE_LEGEND,
-  satellite: IMERG_LAYER,
+  fill: null,
+  fillLegend: HRRR_FILL_LEGEND,
   attribution:
-    'NOAA MRMS via NCEP OpenGeo. Offshore precip rate: NASA GPM IMERG. Intensity fallback: Iowa Environmental Mesonet NEXRAD mosaic.',
+    'NOAA MRMS via NCEP OpenGeo. Intensity fallback: Iowa Environmental Mesonet NEXRAD mosaic.',
 }
 
 export const PNW_BOUNDS = [
@@ -152,19 +154,30 @@ export function reachForStation(station, motion = DEFAULT_MOTION) {
   }
 }
 
+export function reachDisplay(reach) {
+  const hours = Number(reach?.hours) || REACH_HOURS
+  const speedMph = Math.round(Number(reach?.speedMph) * 10) / 10
+  const miles = Math.round(speedMph * hours)
+  return { speedMph, miles, hours }
+}
+
+export function fillIsCurrent(fill, now = Date.now()) {
+  const validMs = Date.parse(fill?.validAt)
+  if (!fill?.url || !Number.isFinite(validMs) || !Number.isFinite(now)) return false
+  return Math.abs(validMs - now) <= FILL_MAX_SKEW_MS
+}
+
 export function boundsForReach(station, reach) {
   const lat = Number(station?.lat)
   const lon = Number(station?.lon)
-  if (!Number.isFinite(lat) || !Number.isFinite(lon) || !reach?.miles) return PNW_BOUNDS
+  const miles = reachDisplay(reach).miles || Number(reach?.miles)
+  if (!Number.isFinite(lat) || !Number.isFinite(lon) || !miles) return PNW_BOUNDS
   const fromDir = reach.fromDir
-  const miles = reach.miles
-  const points = [
-    { lat, lon },
-    destinationPoint(lat, lon, fromDir, miles),
-    destinationPoint(lat, lon, fromDir - 70, miles * 0.55),
-    destinationPoint(lat, lon, fromDir + 70, miles * 0.55),
-    destinationPoint(lat, lon, fromDir + 180, miles * 0.22),
-  ]
+  const points = [{ lat, lon }]
+  for (const bearing of [0, 45, 90, 135, 180, 225, 270, 315, fromDir, fromDir + 180]) {
+    points.push(destinationPoint(lat, lon, bearing, miles))
+  }
+  points.push(destinationPoint(lat, lon, fromDir, miles * 1.04))
   let south = 90
   let north = -90
   let west = 180
@@ -175,9 +188,11 @@ export function boundsForReach(station, reach) {
     west = Math.min(west, point.lon)
     east = Math.max(east, point.lon)
   }
+  const latPad = Math.max(0.35, (north - south) * 0.06)
+  const lonPad = Math.max(0.45, (east - west) * 0.06)
   return [
-    [south, west],
-    [north, east],
+    [south - latPad, west - lonPad],
+    [north + latPad, east + lonPad],
   ]
 }
 

@@ -107,4 +107,43 @@ test('IEM intensity is the last resort when both NOAA hosts fail', async () => {
   assert.equal(payload.type, null)
   assert.equal(payload.intensity.url, IEM_INTENSITY.url)
   assert.match(payload.note, /intensity only/)
+  assert.equal(payload.fill, null)
+})
+
+test('radar metadata includes a current HRRR fill and drops a stale one', async () => {
+  resetRadarCache()
+  const now = Date.parse('2026-12-29T17:58:00Z')
+  const fetchImpl = async (url) => {
+    const href = String(url)
+    if (href.includes('refp_1080.json')) {
+      return {
+        ok: true,
+        status: 200,
+        text: async () =>
+          JSON.stringify({
+            model_init_utc: '2026-12-29T16:00:00Z',
+            forecast_minute: 1080,
+            model_forecast_utc: '2026-12-30T10:00:00Z',
+          }),
+      }
+    }
+    if (href.includes('refp_0120.json')) {
+      return {
+        ok: true,
+        status: 200,
+        text: async () =>
+          JSON.stringify({
+            model_init_utc: '2026-12-29T16:00:00Z',
+            forecast_minute: 120,
+            model_forecast_utc: '2026-12-29T18:00:00Z',
+          }),
+      }
+    }
+    if (href.includes(TYPE_LAYER)) return xmlResponse(TYPE_XML)
+    return xmlResponse(INTENSITY_XML)
+  }
+  const payload = await loadRadar({ fetchImpl, now, force: true })
+  assert.equal(payload.fill.forecastMinute, 120)
+  assert.match(payload.fill.url, /REFP-F0120-202612291600/)
+  assert.match(payload.attribution, /HRRR/)
 })
