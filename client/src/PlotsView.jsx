@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import AvalancheSection, { PlotSummary } from './Avalanche'
 import { TimeChart } from './Charts'
+import RadarMap from './RadarMap'
 import { METRICS, RANGES, chartDomain, clipPlot, fmtNum, fmtWhen, matchesQuery, withForecast } from './format'
 import { skiOutlook } from './outlook.js'
 import { applyForecastAccum } from './snow'
@@ -325,6 +326,7 @@ export default function PlotsView({
   onOpen,
   limitMsg,
   compact = false,
+  active = true,
 }) {
   const [query, setQuery] = useState('')
   const list = stations.filter((station) => matchesQuery(station, query))
@@ -360,6 +362,11 @@ export default function PlotsView({
         </ul>
       </aside>}
       <div className="plot-column">
+        <RadarMap
+          stations={selected.map((id) => byId.get(id)).filter(Boolean)}
+          compact={compact}
+          active={active}
+        />
         <div className="fold-bar" role="group" aria-label="Plot panels">
           <button type="button" onClick={() => onOpen?.(selected)}>
             Expand all

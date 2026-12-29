@@ -8,6 +8,7 @@ import { bustAvalanche, avalanchePayload, startAvalanche } from './avalanche.js'
 import { cleanErrorMessage } from './forecast-keep.js'
 import { bustForecast, forecastHealth, forecastPayload, prioritizeForecast, requestEcmwf, startForecast } from './forecast.js'
 import { getNwacStations } from './nwac.js'
+import { loadRadar } from './radar.js'
 import { refreshPlotted } from './refresh.js'
 import { loadSeries } from './series.js'
 import { getSnotelStations } from './snotel.js'
@@ -178,6 +179,15 @@ function budget(promise, ms = ROUTE_BUDGET_MS) {
     )
   })
 }
+
+app.get('/api/radar', async (_req, res) => {
+  try {
+    const payload = await budget(loadRadar(), 12000)
+    res.json(payload)
+  } catch (error) {
+    res.status(502).json({ error: cleanErrorMessage(error), status: 'error' })
+  }
+})
 
 app.get('/api/stations', async (req, res) => {
   const source = String(req.query.source || 'all')

@@ -262,6 +262,87 @@ aside {
 
 .plot-column { overflow: auto; padding: 12px 16px 28px; }
 
+.radar-panel {
+  margin: 0 0 14px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--bg-2);
+}
+.radar-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: flex-start;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+.radar-head h2 { margin: 0; font-size: 18px; }
+.radar-time, .radar-foot p, .radar-attr, .radar-legend span {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.radar-modes { display: flex; flex-wrap: wrap; gap: 6px; }
+.radar-map {
+  height: 280px;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+}
+.radar-map .leaflet-container,
+.radar-leaflet {
+  height: 100%;
+  width: 100%;
+  background: #c5d0c0;
+  font-family: Outfit, sans-serif;
+}
+.radar-legend {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+  gap: 10px;
+  margin-top: 10px;
+}
+.radar-legend-block strong { display: block; font-size: 13px; }
+.radar-ramp {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  height: 10px;
+  margin: 6px 0 4px;
+  border-radius: 999px;
+  overflow: hidden;
+}
+.radar-legend ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  font-size: 12px;
+}
+.radar-legend li { display: flex; align-items: center; gap: 5px; }
+.radar-legend i {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  display: inline-block;
+}
+.radar-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 8px;
+}
+.radar-loop { min-height: 36px; }
+.radar-panel.is-compact .radar-map { height: 230px; }
+.radar-panel.is-compact .radar-legend { grid-template-columns: 1fr; }
+.radar-panel.is-compact .radar-modes button,
+.radar-panel.is-compact .radar-loop { min-height: 44px; }
+.radar-panel.is-compact .radar-map .leaflet-container { touch-action: pan-y; }
+
 .plot-toolbar {
   display: flex;
   flex-wrap: wrap;

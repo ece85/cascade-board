@@ -26,6 +26,12 @@ test('the server binds process.env.PORT on 0.0.0.0', () => {
   assert.match(source, /pool\(snotel,\s*4/)
 })
 
+test('plots radar metadata is served from /api/radar', () => {
+  const source = fs.readFileSync(new URL('./index.js', import.meta.url), 'utf8')
+  assert.match(source, /app\.get\('\/api\/radar'/)
+  assert.match(source, /loadRadar/)
+})
+
 test('plot refresh is scoped to the requested stations and rejects an empty list', () => {
   const source = fs.readFileSync(new URL('./index.js', import.meta.url), 'utf8')
   assert.match(source, /refreshPlotted/)

@@ -2,6 +2,10 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
 
+vi.mock('./RadarMap', () => ({
+  default: () => <section data-testid="radar-map">Radar</section>,
+}))
+
 function jsonResponse(body) {
   return { ok: true, json: async () => body }
 }

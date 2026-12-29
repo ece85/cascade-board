@@ -1,8 +1,16 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { useState } from 'react'
 import PlotsView from './PlotsView'
 import { skiOutlook } from './outlook'
+
+vi.mock('./RadarMap', () => ({
+  default: ({ stations }) => (
+    <section data-testid="radar-map" data-stations={(stations || []).map((station) => station.id).join(',')}>
+      Radar
+    </section>
+  ),
+}))
 
 const HOOD = {
   id: 'nwac:42',
@@ -87,6 +95,14 @@ function Harness({ initial = [] }) {
 
 describe('collapsible plot panels', () => {
   afterEach(() => cleanup())
+
+  it('places the shared radar map before the station plots', () => {
+    render(<Harness />)
+    const radar = screen.getByTestId('radar-map')
+    const hood = screen.getByRole('button', { name: /Mt\. Hood Meadows/ })
+    expect(radar.compareDocumentPosition(hood) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(radar.getAttribute('data-stations')).toBe('nwac:42,snotel:999:OR:SNTL')
+  })
 
   it('starts collapsed and expands one location to its avalanche forecast', () => {
     render(<Harness />)

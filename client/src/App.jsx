@@ -399,6 +399,7 @@ export default function App() {
             onOpen={(open) => patch({ open })}
             limitMsg={limitMsg}
             compact={compact}
+            active={state.view === 'plots'}
           />
         </div>
       </main>
