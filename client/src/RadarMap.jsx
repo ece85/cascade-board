@@ -20,6 +20,8 @@ import {
 const REFRESH_MS = 2 * 60 * 1000
 const TILE_FAIL_LIMIT = 4
 const DEFAULT_LAPSE_MS = 500
+const LAPSE_PRELOAD = 2
+const LAPSE_WAIT_MS = 4000
 
 let radarShare = { at: 0, promise: null }
 let lapseShare = { at: 0, promise: null }
@@ -146,6 +148,7 @@ export default function RadarMap({ station, reach, compact = false, active = tru
   const [intensityFailed, setIntensityFailed] = useState(false)
   const [fillFailed, setFillFailed] = useState(false)
   const [lapseFillFailed, setLapseFillFailed] = useState(false)
+  const [lapseReady, setLapseReady] = useState({})
   const [resetNonce, setResetNonce] = useState(0)
   const typeErrors = useRef(0)
   const intensityErrors = useRef(0)
@@ -203,18 +206,28 @@ export default function RadarMap({ station, reach, compact = false, active = tru
   }, [lapseIndex, lapseOn])
 
   useEffect(() => {
-    if (!playing || !lapseOn || lapseFrames.length < 2) return undefined
+    if (!lapseOn) setLapseReady({})
+  }, [lapseOn])
+
+  useEffect(() => {
+    if (!playing || !lapseOn || (lapse?.frames || []).length < 2) return undefined
     const delay = lapse?.frameMs || DEFAULT_LAPSE_MS
-    if (lapseIndex >= lapseFrames.length - 1) {
+    const frames = lapse?.frames || []
+    const current = frames[lapseIndex]
+    const currentReady = Boolean(current && lapseReady[current.stamp])
+    if (lapseIndex >= frames.length - 1) {
       const timer = setTimeout(() => {
         setPlaying(false)
         setLapseOn(false)
-      }, delay)
+      }, currentReady ? delay : LAPSE_WAIT_MS)
       return () => clearTimeout(timer)
     }
-    const timer = setTimeout(() => setLapseIndex((current) => current + 1), delay)
+    const next = frames[lapseIndex + 1]
+    const nextReady = Boolean(next && lapseReady[next.stamp])
+    const wait = currentReady && nextReady ? delay : LAPSE_WAIT_MS
+    const timer = setTimeout(() => setLapseIndex((value) => value + 1), wait)
     return () => clearTimeout(timer)
-  }, [playing, lapseOn, lapseIndex, lapseFrames.length, lapse?.frameMs])
+  }, [playing, lapseOn, lapseIndex, lapse, lapseReady])
 
   async function startLapse() {
     setLapseError('')
@@ -224,6 +237,7 @@ export default function RadarMap({ station, reach, compact = false, active = tru
       setLapse(payload)
       setLapseIndex(0)
       setLapseFillFailed(false)
+      setLapseReady({})
       setLapseOn(true)
       setPlaying(true)
     } catch {
@@ -238,6 +252,7 @@ export default function RadarMap({ station, reach, compact = false, active = tru
     setLapseOn(false)
     setLapseIndex(0)
     setLapseFillFailed(false)
+    setLapseReady({})
   }
 
   const usingFallbackHost = host === 'fallback' && radar.fallback
@@ -255,9 +270,7 @@ export default function RadarMap({ station, reach, compact = false, active = tru
   const lapseFill = lapseOn && !lapseFillFailed && lapseFrame?.fill?.url ? lapseFrame.fill : null
   const fill = lapseOn ? lapseFill : liveFill
   const fillMs = radarTimeMs(fill?.validAt)
-  const lapseUrl = lapseFrame ? lapseTileUrl(lapse?.intensityUrl, lapseFrame.stamp) : null
-  const nextLapse = lapseOn && playing && lapseFrames[lapseIndex + 1] ? lapseFrames[lapseIndex + 1] : null
-  const nextLapseUrl = nextLapse ? lapseTileUrl(lapse?.intensityUrl, nextLapse.stamp) : null
+  const lapseWindow = lapseOn ? lapseFrames.slice(lapseIndex, lapseIndex + 1 + LAPSE_PRELOAD) : []
   const sourceLabel = lapseOn
     ? lapse?.sourceLabel || 'Iowa Environmental Mesonet MRMS composite reflectivity archive'
     : intensityFailed
@@ -286,6 +299,10 @@ export default function RadarMap({ station, reach, compact = false, active = tru
       return
     }
     setIntensityFailed(true)
+  }
+
+  function markLapseReady(stamp) {
+    setLapseReady((current) => (current[stamp] ? current : { ...current, [stamp]: true }))
   }
 
   function onFillError() {
@@ -377,7 +394,7 @@ export default function RadarMap({ station, reach, compact = false, active = tru
           className="radar-leaflet"
         >
           <TileLayer {...tileLayerProps('usgs')} />
-          {fill && (
+          {!lapseOn && fill && (
             <TileLayer
               key={`hrrr-${fill.url}`}
               url={fill.url}
@@ -386,21 +403,40 @@ export default function RadarMap({ station, reach, compact = false, active = tru
               eventHandlers={{ tileerror: onFillError }}
             />
           )}
-          {lapseOn && lapseUrl && (
-            <TileLayer
-              key={`lapse-${lapseFrame.stamp}`}
-              url={lapseUrl}
-              opacity={0.82}
-              attribution={lapse?.sourceLabel}
-            />
-          )}
-          {nextLapseUrl && (
-            <TileLayer
-              key={`lapse-next-${nextLapse.stamp}`}
-              url={nextLapseUrl}
-              opacity={0}
-            />
-          )}
+          {lapseOn &&
+            !lapseFillFailed &&
+            lapseWindow.map((frame, offset) =>
+              frame.fill?.url ? (
+                <TileLayer
+                  key={`hrrr-lapse-${frame.stamp}`}
+                  url={frame.fill.url}
+                  opacity={offset === 0 ? 0.62 : 0}
+                  attribution={
+                    offset === 0
+                      ? 'NOAA HRRR simulated reflectivity with precip type, Iowa Environmental Mesonet'
+                      : undefined
+                  }
+                  eventHandlers={{
+                    tileerror: () => {
+                      if (offset === 0) setLapseFillFailed(true)
+                    },
+                  }}
+                />
+              ) : null,
+            )}
+          {lapseWindow.map((frame, offset) => {
+            const url = lapseTileUrl(lapse?.intensityUrl, frame.stamp)
+            if (!url) return null
+            return (
+              <TileLayer
+                key={`lapse-${frame.stamp}`}
+                url={url}
+                opacity={offset === 0 ? 0.82 : 0}
+                attribution={offset === 0 ? lapse?.sourceLabel : undefined}
+                eventHandlers={{ load: () => markLapseReady(frame.stamp) }}
+              />
+            )
+          })}
           {!lapseOn && showIntensity && intensityLayer?.kind === 'wms' && (
             <WMSTileLayer
               key={`intensity-${intensityLayer.url}-${times.intensityTime || 'latest'}`}

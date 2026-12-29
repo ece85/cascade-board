@@ -168,6 +168,7 @@ describe('station radar map', () => {
       expect(screen.getByTestId('radar-time').textContent).toMatch(/P[DS]T/)
       const tiles = screen.getAllByTestId('tile-layer').map((node) => node.getAttribute('data-url') || '')
       expect(tiles.some((url) => url.includes('mrms::lcref-202612290400'))).toBe(true)
+      expect(tiles.some((url) => url.includes('mrms::lcref-202612291600'))).toBe(true)
       expect(tiles.some((url) => url.includes('hrrr::REFP-F0000-202612290400'))).toBe(true)
     })
     expect(screen.queryByTestId('wms-layer')).toBeNull()
