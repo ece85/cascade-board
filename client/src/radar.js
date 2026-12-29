@@ -247,8 +247,8 @@ export function boundsForReach(station, reach) {
     west = Math.min(west, point.lon)
     east = Math.max(east, point.lon)
   }
-  const latPad = Math.max(0.35, (north - south) * 0.06)
-  const lonPad = Math.max(0.45, (east - west) * 0.06)
+  const latPad = Math.max(0.7, (north - south) * 0.12)
+  const lonPad = Math.max(0.8, (east - west) * 0.08)
   return [
     [south - latPad, west - lonPad],
     [north + latPad, east + lonPad],
