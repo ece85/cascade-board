@@ -51,8 +51,22 @@ function FitReach({ station, reach }) {
   const map = useMap()
   const bounds = useMemo(() => boundsForReach(station, reach), [station, reach])
   useEffect(() => {
-    map.invalidateSize()
-    map.fitBounds(bounds, { padding: [44, 44], maxZoom: 7, animate: false })
+    const fit = () => {
+      map.invalidateSize()
+      map.fitBounds(bounds, {
+        paddingTopLeft: [36, 28],
+        paddingBottomRight: [36, 48],
+        maxZoom: 7,
+        animate: false,
+      })
+    }
+    fit()
+    const early = setTimeout(fit, 160)
+    const late = setTimeout(fit, 480)
+    return () => {
+      clearTimeout(early)
+      clearTimeout(late)
+    }
   }, [bounds, map])
   return null
 }

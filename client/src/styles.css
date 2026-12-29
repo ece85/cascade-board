@@ -285,7 +285,7 @@ aside {
 }
 .radar-modes { display: flex; flex-wrap: wrap; gap: 6px; }
 .radar-map {
-  height: 280px;
+  height: 340px;
   border-radius: 12px;
   overflow: hidden;
   border: 1px solid var(--line);
@@ -338,7 +338,7 @@ aside {
 }
 .radar-loop { min-height: 36px; }
 .radar-panel { margin: 0 0 12px; }
-.radar-panel.is-compact .radar-map { height: 280px; }
+.radar-panel.is-compact .radar-map { height: 320px; }
 .radar-panel.is-compact { padding: 10px; }
 .radar-panel.is-compact .radar-legend { grid-template-columns: 1fr; }
 .radar-panel.is-compact .radar-modes button,
