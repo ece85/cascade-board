@@ -56,7 +56,7 @@ function FitReach({ station, reach }) {
       map.fitBounds(bounds, {
         paddingTopLeft: [36, 28],
         paddingBottomRight: [36, 48],
-        maxZoom: 7,
+        maxZoom: 9,
         animate: false,
       })
     }
@@ -243,7 +243,7 @@ export default function RadarMap({ station, reach, compact = false, active = tru
               : 'No current offshore fill · coverage ends where radar echoes stop'}
           </p>
           <p className="radar-reach" data-testid="radar-reach">
-            12 h reach {reachMiles} mi · {reachSpeed} mph from {fromLabel}
+            {shown.hours} h reach {reachMiles} mi · {reachSpeed} mph from {fromLabel}
             {view.clamped ? ' · speed limited to 10–60 mph' : ''}
             {` · ${view.sourceLabel}`}
           </p>
@@ -399,7 +399,7 @@ export default function RadarMap({ station, reach, compact = false, active = tru
         {fill
           ? `${radar.sourceLabel || DEFAULT_RADAR.sourceLabel} via NCEP OpenGeo. Offshore fill: NOAA HRRR simulated reflectivity with precip type, Iowa Environmental Mesonet. The HRRR colors are a current model forecast of precip type, not an observation.`
           : `${radar.attribution || DEFAULT_RADAR.attribution} No sufficiently current offshore fill is drawn.`}{' '}
-        The dashed ring is the 12-hour travel distance. The view keeps that upstream reach in frame.
+        The dashed ring is the 4-hour travel distance. The view keeps that upstream reach in frame.
       </p>
     </section>
   )

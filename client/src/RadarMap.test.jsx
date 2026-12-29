@@ -64,10 +64,10 @@ afterEach(() => {
 })
 
 describe('station radar map', () => {
-  it('shows one station, the 12-hour reach, intensity, precip type, and current HRRR fill', async () => {
+  it('shows one station, the 4-hour reach, intensity, precip type, and current HRRR fill', async () => {
     render(<RadarMap station={station} reach={reach} compact active />)
     expect(screen.getByRole('heading', { name: 'Radar' })).toBeTruthy()
-    expect(screen.getByTestId('radar-reach').textContent).toMatch(/12 h reach 480 mi/)
+    expect(screen.getByTestId('radar-reach').textContent).toMatch(/4 h reach 160 mi/)
     expect(screen.getByTestId('radar-reach').textContent).toMatch(/40 mph from W/)
     expect(screen.getByTestId('radar-legend').textContent).toMatch(/Snow/)
     expect(screen.getByTestId('radar-marker').textContent).toMatch(/Mt\. Hood Meadows Base/)

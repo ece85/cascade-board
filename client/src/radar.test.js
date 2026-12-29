@@ -15,9 +15,10 @@ import {
 const HOOD = { id: 'nwac:43', name: 'Mt. Hood Meadows Base', lat: 45.331, lon: -121.711 }
 
 describe('radar helpers', () => {
-  it('sizes the 12-hour reach from steering speed and biases the view upstream', () => {
+  it('sizes the 4-hour reach from steering speed and biases the view upstream', () => {
     const reach = reachForStation(HOOD, { speedMph: 40, fromDir: 250, sourceLabel: 'test' })
-    expect(reach.miles).toBe(480)
+    expect(reach.hours).toBe(4)
+    expect(reach.miles).toBe(160)
     expect(reach.upstream.lon).toBeLessThan(HOOD.lon)
     const bounds = boundsForReach(HOOD, reach)
     expect(bounds[0][1]).toBeLessThan(reach.upstream.lon - 0.3)
@@ -31,12 +32,12 @@ describe('radar helpers', () => {
     const reach = reachForStation(HOOD, { speedMph: 46.8, fromDir: 205, sourceLabel: 'test' })
     const shown = reachDisplay(reach)
     expect(shown.speedMph).toBe(46.8)
-    expect(shown.miles).toBe(Math.round(46.8 * 12))
-    expect(shown.miles).toBe(562)
+    expect(shown.miles).toBe(Math.round(46.8 * 4))
+    expect(shown.miles).toBe(187)
   })
 
   it('uses the documented default motion and clamps extreme steering speeds', () => {
-    expect(reachForStation(HOOD, DEFAULT_MOTION).miles).toBe(360)
+    expect(reachForStation(HOOD, DEFAULT_MOTION).miles).toBe(120)
     expect(reachForStation(HOOD, { speedMph: 4, fromDir: 250 }).speedMph).toBe(10)
     expect(reachForStation(HOOD, { speedMph: 80, fromDir: 250 }).speedMph).toBe(60)
   })

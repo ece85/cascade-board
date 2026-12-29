@@ -80,7 +80,7 @@ export const DEFAULT_MOTION = {
   sourceLabel: 'Default PNW storm motion, 30 mph from WSW',
 }
 
-export const REACH_HOURS = 12
+export const REACH_HOURS = 4
 export const MIN_STEER_MPH = 10
 export const MAX_STEER_MPH = 60
 
