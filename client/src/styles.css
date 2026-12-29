@@ -284,6 +284,7 @@ aside {
   font-size: 12px;
 }
 .radar-modes { display: flex; flex-wrap: wrap; gap: 6px; }
+.radar-map .leaflet-container { touch-action: none; }
 .radar-map {
   height: 340px;
   border-radius: 12px;
@@ -342,8 +343,9 @@ aside {
 .radar-panel.is-compact { padding: 10px; }
 .radar-panel.is-compact .radar-legend { grid-template-columns: 1fr; }
 .radar-panel.is-compact .radar-modes button,
-.radar-panel.is-compact .radar-loop { min-height: 44px; }
-.radar-panel.is-compact .radar-map .leaflet-container { touch-action: pan-y; }
+.radar-panel.is-compact .radar-loop,
+.radar-panel.is-compact .radar-reset { min-height: 44px; }
+.radar-panel.is-compact .radar-map .leaflet-container { touch-action: none; }
 
 .plot-toolbar {
   display: flex;

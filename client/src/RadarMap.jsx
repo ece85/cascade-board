@@ -47,16 +47,37 @@ function ResizeRadar({ active }) {
   return null
 }
 
-function FitReach({ station, reach }) {
+function FitReach({ station, reach, resetNonce, onUserMove }) {
   const map = useMap()
-  const bounds = useMemo(() => boundsForReach(station, reach), [station, reach])
+  const moved = useRef(false)
+  const fitUntil = useRef(0)
+  const bounds = useMemo(
+    () => boundsForReach(station, reach),
+    [station?.lat, station?.lon, reach?.miles, reach?.fromDir, reach?.hours],
+  )
   useEffect(() => {
+    const markMoved = () => {
+      if (Date.now() < fitUntil.current) return
+      moved.current = true
+      onUserMove?.()
+    }
+    map.on('dragstart', markMoved)
+    map.on('zoomstart', markMoved)
+    return () => {
+      map.off('dragstart', markMoved)
+      map.off('zoomstart', markMoved)
+    }
+  }, [map, onUserMove])
+  useEffect(() => {
+    moved.current = false
     const fit = () => {
+      if (moved.current) return
+      fitUntil.current = Date.now() + 700
       map.invalidateSize()
       map.fitBounds(bounds, {
-        paddingTopLeft: [36, 28],
-        paddingBottomRight: [36, 48],
-        maxZoom: 9,
+        paddingTopLeft: [28, 24],
+        paddingBottomRight: [28, 40],
+        maxZoom: 10,
         animate: false,
       })
     }
@@ -67,25 +88,19 @@ function FitReach({ station, reach }) {
       clearTimeout(early)
       clearTimeout(late)
     }
-  }, [bounds, map])
+  }, [bounds, map, resetNonce])
   return null
 }
 
-function ScrollFriendly({ compact }) {
+function MapGestures({ compact }) {
   const map = useMap()
   useEffect(() => {
-    if (compact) {
-      map.dragging.disable()
-      map.touchZoom.disable()
-      map.scrollWheelZoom.disable()
-      map.boxZoom.disable()
-      map.doubleClickZoom.disable()
-    } else {
-      map.dragging.enable()
-      map.touchZoom.enable()
-      map.scrollWheelZoom.enable()
-      map.doubleClickZoom.enable()
-    }
+    map.dragging.enable()
+    map.touchZoom.enable()
+    map.doubleClickZoom.enable()
+    map.boxZoom.disable()
+    if (compact) map.scrollWheelZoom.disable()
+    else map.scrollWheelZoom.enable()
   }, [compact, map])
   return null
 }
@@ -114,6 +129,7 @@ export default function RadarMap({ station, reach, compact = false, active = tru
   const [typeFailed, setTypeFailed] = useState(false)
   const [intensityFailed, setIntensityFailed] = useState(false)
   const [fillFailed, setFillFailed] = useState(false)
+  const [resetNonce, setResetNonce] = useState(0)
   const typeErrors = useRef(0)
   const intensityErrors = useRef(0)
   const fillErrors = useRef(0)
@@ -258,18 +274,21 @@ export default function RadarMap({ station, reach, compact = false, active = tru
               {label}
             </button>
           ))}
+          <button type="button" className="radar-reset" onClick={() => setResetNonce((value) => value + 1)}>
+            Reset view
+          </button>
         </div>
       </header>
       <div className="radar-map">
         <MapContainer
           bounds={boundsForReach(place, view)}
           minZoom={4}
-          maxZoom={10}
+          maxZoom={11}
           zoomControl={false}
-          dragging={!compact}
-          touchZoom={!compact}
+          dragging
+          touchZoom
           scrollWheelZoom={!compact}
-          doubleClickZoom={!compact}
+          doubleClickZoom
           attributionControl
           className="radar-leaflet"
         >
@@ -332,8 +351,8 @@ export default function RadarMap({ station, reach, compact = false, active = tru
           </CircleMarker>
           <ZoomControl position="bottomright" />
           <ResizeRadar active={active} />
-          <FitReach station={place} reach={view} />
-          <ScrollFriendly compact={compact} />
+          <FitReach station={place} reach={view} resetNonce={resetNonce} />
+          <MapGestures compact={compact} />
         </MapContainer>
       </div>
       <div className="radar-legend" data-testid="radar-legend">
@@ -399,7 +418,7 @@ export default function RadarMap({ station, reach, compact = false, active = tru
         {fill
           ? `${radar.sourceLabel || DEFAULT_RADAR.sourceLabel} via NCEP OpenGeo. Offshore fill: NOAA HRRR simulated reflectivity with precip type, Iowa Environmental Mesonet. The HRRR colors are a current model forecast of precip type, not an observation.`
           : `${radar.attribution || DEFAULT_RADAR.attribution} No sufficiently current offshore fill is drawn.`}{' '}
-        The dashed ring is the 4-hour travel distance. The view keeps that upstream reach in frame.
+        The dashed ring is the 2-hour travel distance. The view keeps that upstream reach in frame. Reset view returns to that extent.
       </p>
     </section>
   )

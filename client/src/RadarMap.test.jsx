@@ -20,6 +20,8 @@ vi.mock('react-leaflet', () => ({
   useMap: () => ({
     invalidateSize() {},
     fitBounds() {},
+    on() {},
+    off() {},
     dragging: { disable() {}, enable() {} },
     touchZoom: { disable() {}, enable() {} },
     scrollWheelZoom: { disable() {}, enable() {} },
@@ -64,10 +66,10 @@ afterEach(() => {
 })
 
 describe('station radar map', () => {
-  it('shows one station, the 4-hour reach, intensity, precip type, and current HRRR fill', async () => {
+  it('shows one station, the 2-hour reach, intensity, precip type, and current HRRR fill', async () => {
     render(<RadarMap station={station} reach={reach} compact active />)
     expect(screen.getByRole('heading', { name: 'Radar' })).toBeTruthy()
-    expect(screen.getByTestId('radar-reach').textContent).toMatch(/4 h reach 160 mi/)
+    expect(screen.getByTestId('radar-reach').textContent).toMatch(/2 h reach 80 mi/)
     expect(screen.getByTestId('radar-reach').textContent).toMatch(/40 mph from W/)
     expect(screen.getByTestId('radar-legend').textContent).toMatch(/Snow/)
     expect(screen.getByTestId('radar-marker').textContent).toMatch(/Mt\. Hood Meadows Base/)
@@ -112,12 +114,13 @@ describe('station radar map', () => {
     expect(screen.getByTestId('radar-source').textContent).toMatch(/coverage ends where echoes stop/)
   })
 
-  it('lets a phone scroll the plots instead of dragging the radar map', () => {
+  it('lets a phone pan and pinch the radar map, with a reset back to the default extent', () => {
     render(<RadarMap station={station} reach={reach} compact active />)
     const map = screen.getByTestId('radar-leaflet')
-    expect(map.getAttribute('data-dragging')).toBe('false')
-    expect(map.getAttribute('data-touch-zoom')).toBe('false')
+    expect(map.getAttribute('data-dragging')).toBe('true')
+    expect(map.getAttribute('data-touch-zoom')).toBe('true')
     expect(screen.getByTestId('radar-map').className).toMatch(/is-compact/)
+    expect(screen.getByRole('button', { name: 'Reset view' })).toBeTruthy()
   })
 
   it('can show precip type without inventing it from intensity', async () => {

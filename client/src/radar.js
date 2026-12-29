@@ -80,7 +80,7 @@ export const DEFAULT_MOTION = {
   sourceLabel: 'Default PNW storm motion, 30 mph from WSW',
 }
 
-export const REACH_HOURS = 4
+export const REACH_HOURS = 2
 export const MIN_STEER_MPH = 10
 export const MAX_STEER_MPH = 60
 
@@ -247,8 +247,8 @@ export function boundsForReach(station, reach) {
     west = Math.min(west, point.lon)
     east = Math.max(east, point.lon)
   }
-  const latPad = Math.max(0.7, (north - south) * 0.12)
-  const lonPad = Math.max(0.8, (east - west) * 0.08)
+  const latPad = Math.max(0.28, (north - south) * 0.08)
+  const lonPad = Math.max(0.32, (east - west) * 0.06)
   return [
     [south - latPad, west - lonPad],
     [north + latPad, east + lonPad],
