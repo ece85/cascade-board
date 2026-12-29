@@ -3,8 +3,10 @@ import {
   DEFAULT_MOTION,
   DEFAULT_RADAR,
   boundsForReach,
+  fillFromHrrrMeta,
   fillIsCurrent,
   frameAt,
+  hrrrMinuteNear,
   motionFromForecast,
   reachDisplay,
   reachForStation,
@@ -59,6 +61,30 @@ describe('radar helpers', () => {
     expect(DEFAULT_RADAR.intensityFallback.url).toContain('nexrad-n0q-900913')
     expect(DEFAULT_RADAR.fill).toBeNull()
     expect(DEFAULT_RADAR.intensityFallback.url).toContain('nexrad-n0q-900913')
+  })
+
+  it('builds a current HRRR tile URL from the forecast minute nearest now', () => {
+    const now = Date.parse('2026-12-29T17:58:00Z')
+    expect(hrrrMinuteNear('2026-12-29T16:00:00Z', now)).toBe(120)
+    const fill = fillFromHrrrMeta(
+      {
+        model_init_utc: '2026-12-29T16:00:00Z',
+        forecast_minute: 120,
+        model_forecast_utc: '2026-12-29T18:00:00Z',
+      },
+      now,
+    )
+    expect(fill.url).toMatch(/REFP-F0120-202612291600/)
+    expect(
+      fillFromHrrrMeta(
+        {
+          model_init_utc: '2026-12-28T16:00:00Z',
+          forecast_minute: 0,
+          model_forecast_utc: '2026-12-28T16:00:00Z',
+        },
+        now,
+      ),
+    ).toBeNull()
   })
 
   it('draws offshore fill only when the HRRR valid time is close to now', () => {

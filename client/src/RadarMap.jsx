@@ -10,6 +10,7 @@ import {
   compassLabel,
   fillIsCurrent,
   frameAt,
+  loadClientHrrrFill,
   radarTimeMs,
   reachDisplay,
   reachForStation,
@@ -113,8 +114,12 @@ export default function RadarMap({ station, reach, compact = false, active = tru
     let stop = false
     async function load() {
       const data = await loadSharedRadar()
+      const merged = mergeRadar(data)
+      if (!fillIsCurrent(merged.fill)) {
+        merged.fill = await loadClientHrrrFill().catch(() => null)
+      }
       if (!stop) {
-        setRadar(mergeRadar(data))
+        setRadar(merged)
         setHost('primary')
         setTypeFailed(false)
         setIntensityFailed(false)

@@ -71,20 +71,28 @@ export function fillFromMeta(meta, now = Date.now()) {
 }
 
 async function readJson(url, fetchImpl) {
-  const response = await fetchImpl(url, {
-    headers: {
-      Accept: 'application/json',
-      'User-Agent': USER_AGENT,
-    },
-    signal: AbortSignal.timeout(6000),
-  })
-  if (!response.ok) {
-    const error = new Error(`HTTP ${response.status} for ${url}`)
-    error.status = response.status
-    throw error
+  let last
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const response = await fetchImpl(url, {
+        headers: {
+          Accept: 'application/json',
+          'User-Agent': USER_AGENT,
+        },
+        signal: AbortSignal.timeout(8000),
+      })
+      if (!response.ok) {
+        const error = new Error(`HTTP ${response.status} for ${url}`)
+        error.status = response.status
+        throw error
+      }
+      const text = typeof response.text === 'function' ? await response.text() : ''
+      return JSON.parse(text)
+    } catch (error) {
+      last = error
+    }
   }
-  const text = typeof response.text === 'function' ? await response.text() : ''
-  return JSON.parse(text)
+  throw last
 }
 
 export async function loadHrrrFill({ fetchImpl = fetch, now = Date.now() } = {}) {

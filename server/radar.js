@@ -162,7 +162,8 @@ export async function loadRadar({ fetchImpl = fetch, now = Date.now(), force = f
   if (!force && cache.payload && now - cache.at < RADAR_TTL_MS) return cache.payload
 
   const fillPromise = loadHrrrFill({ fetchImpl, now }).catch((error) => {
-    return { error: error.message }
+    const cause = error?.cause?.code || error?.cause?.message || ''
+    return { error: cause ? `${error.message} (${cause})` : error.message }
   })
 
   const errors = []

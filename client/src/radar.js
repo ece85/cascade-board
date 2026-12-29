@@ -161,6 +161,65 @@ export function reachDisplay(reach) {
   return { speedMph, miles, hours }
 }
 
+export const HRRR_META_BASE = 'https://mesonet.agron.iastate.edu/data/gis/images/4326/hrrr'
+export const HRRR_TILE_BASE = 'https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0'
+
+export function hrrrStamp(initIso) {
+  const ms = Date.parse(initIso)
+  if (!Number.isFinite(ms)) return null
+  const date = new Date(ms)
+  const y = date.getUTCFullYear()
+  const m = String(date.getUTCMonth() + 1).padStart(2, '0')
+  const d = String(date.getUTCDate()).padStart(2, '0')
+  const h = String(date.getUTCHours()).padStart(2, '0')
+  const min = String(date.getUTCMinutes()).padStart(2, '0')
+  return `${y}${m}${d}${h}${min}`
+}
+
+export function hrrrMinuteNear(initIso, now = Date.now()) {
+  const init = Date.parse(initIso)
+  if (!Number.isFinite(init) || !Number.isFinite(now)) return null
+  const raw = Math.round((now - init) / (15 * 60 * 1000)) * 15
+  return Math.max(0, Math.min(1080, raw))
+}
+
+export function fillFromHrrrMeta(meta, now = Date.now()) {
+  const initIso = meta?.model_init_utc
+  const validIso = meta?.model_forecast_utc
+  const minute = Number(meta?.forecast_minute)
+  const validMs = Date.parse(validIso)
+  const initMs = Date.parse(initIso)
+  const stamp = hrrrStamp(initIso)
+  if (!stamp || !Number.isFinite(validMs) || !Number.isFinite(initMs) || !Number.isFinite(minute)) return null
+  if (Math.abs(validMs - now) > FILL_MAX_SKEW_MS) return null
+  const ffff = String(minute).padStart(4, '0')
+  return {
+    kind: 'tms',
+    url: `${HRRR_TILE_BASE}/hrrr::REFP-F${ffff}-${stamp}/{z}/{x}/{y}.png`,
+    label: 'HRRR model precip type',
+    attribution: 'NOAA HRRR simulated reflectivity with precip type, Iowa Environmental Mesonet',
+    initAt: new Date(initMs).toISOString(),
+    validAt: new Date(validMs).toISOString(),
+    forecastMinute: minute,
+    legend: HRRR_FILL_LEGEND,
+  }
+}
+
+export async function loadClientHrrrFill({ fetchImpl = fetch, now = Date.now() } = {}) {
+  const latestResponse = await fetchImpl(`${HRRR_META_BASE}/refp_1080.json`)
+  if (!latestResponse.ok) return null
+  const latest = await latestResponse.json()
+  const minute = hrrrMinuteNear(latest?.model_init_utc, now)
+  if (minute == null) return null
+  let meta = latest
+  if (minute !== 1080) {
+    const minuteResponse = await fetchImpl(`${HRRR_META_BASE}/refp_${String(minute).padStart(4, '0')}.json`)
+    if (!minuteResponse.ok) return null
+    meta = await minuteResponse.json()
+  }
+  return fillFromHrrrMeta({ ...meta, forecast_minute: Number(meta?.forecast_minute ?? minute) }, now)
+}
+
 export function fillIsCurrent(fill, now = Date.now()) {
   const validMs = Date.parse(fill?.validAt)
   if (!fill?.url || !Number.isFinite(validMs) || !Number.isFinite(now)) return false
