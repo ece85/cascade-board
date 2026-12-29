@@ -396,10 +396,9 @@ export default function RadarMap({ station, reach, compact = false, active = tru
         )}
       </div>
       <p className="radar-attr">
-        {radar.attribution || DEFAULT_RADAR.attribution}{' '}
         {fill
-          ? 'The HRRR colors are a current model forecast of precip type, not an observation.'
-          : 'No sufficiently current offshore fill is drawn.'}{' '}
+          ? `${radar.sourceLabel || DEFAULT_RADAR.sourceLabel} via NCEP OpenGeo. Offshore fill: NOAA HRRR simulated reflectivity with precip type, Iowa Environmental Mesonet. The HRRR colors are a current model forecast of precip type, not an observation.`
+          : `${radar.attribution || DEFAULT_RADAR.attribution} No sufficiently current offshore fill is drawn.`}{' '}
         The dashed ring is the 12-hour travel distance. The view keeps that upstream reach in frame.
       </p>
     </section>
