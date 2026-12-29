@@ -87,8 +87,8 @@ function FitReach({ station, reach, resetNonce, onUserMove }) {
       fitUntil.current = Date.now() + 700
       map.invalidateSize()
       map.fitBounds(bounds, {
-        paddingTopLeft: [28, 24],
-        paddingBottomRight: [28, 40],
+        paddingTopLeft: [20, 16],
+        paddingBottomRight: [20, 24],
         maxZoom: 10,
         animate: false,
       })
