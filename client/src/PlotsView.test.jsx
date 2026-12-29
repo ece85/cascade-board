@@ -1,12 +1,12 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useState } from 'react'
 import PlotsView from './PlotsView'
 import { skiOutlook } from './outlook'
 
 vi.mock('./RadarMap', () => ({
-  default: ({ stations }) => (
-    <section data-testid="radar-map" data-stations={(stations || []).map((station) => station.id).join(',')}>
+  default: ({ station }) => (
+    <section data-testid="radar-map" data-station={station?.id || ''}>
       Radar
     </section>
   ),
@@ -94,14 +94,33 @@ function Harness({ initial = [] }) {
 }
 
 describe('collapsible plot panels', () => {
-  afterEach(() => cleanup())
+  beforeEach(() => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({
+        ok: true,
+        json: async () => ({ status: 'ready', stations: [] }),
+      })),
+    )
+  })
+  afterEach(() => {
+    cleanup()
+    vi.unstubAllGlobals()
+  })
 
-  it('places the shared radar map before the station plots', () => {
+  it('puts a radar map in each expanded station, before that station plots', () => {
     render(<Harness />)
+    expect(screen.queryByTestId('radar-map')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: /Mt\. Hood Meadows/ }))
     const radar = screen.getByTestId('radar-map')
-    const hood = screen.getByRole('button', { name: /Mt\. Hood Meadows/ })
-    expect(radar.compareDocumentPosition(hood) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(radar.getAttribute('data-stations')).toBe('nwac:42,snotel:999:OR:SNTL')
+    const avalanche = screen.getByRole('heading', { name: 'Avalanche forecast' })
+    expect(radar.getAttribute('data-station')).toBe('nwac:42')
+    expect(radar.compareDocumentPosition(avalanche) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /Crater Lake/ }))
+    expect(screen.getAllByTestId('radar-map').map((node) => node.getAttribute('data-station'))).toEqual([
+      'nwac:42',
+      'snotel:999:OR:SNTL',
+    ])
   })
 
   it('starts collapsed and expands one location to its avalanche forecast', () => {

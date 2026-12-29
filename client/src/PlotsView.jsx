@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import AvalancheSection, { PlotSummary } from './Avalanche'
 import { TimeChart } from './Charts'
 import RadarMap from './RadarMap'
 import { METRICS, RANGES, chartDomain, clipPlot, fmtNum, fmtWhen, matchesQuery, withForecast } from './format'
+import { DEFAULT_MOTION, motionFromForecast, reachForStation } from './radar'
 import { skiOutlook } from './outlook.js'
 import { applyForecastAccum } from './snow'
 import { PRECIP_SNOW_COLORS, PRECIP_SNOW_SCALE } from './snow-color.js'
@@ -89,7 +90,21 @@ function ChartBlock({ title, children }) {
   )
 }
 
-function StationPlot({ station, row, forecastRow, forecastLoading, avalanche, metrics, range, open, onToggleOpen, onRemove }) {
+function StationPlot({
+  station,
+  row,
+  forecastRow,
+  forecastLoading,
+  avalanche,
+  metrics,
+  range,
+  open,
+  onToggleOpen,
+  onRemove,
+  reach,
+  compact,
+  radarActive,
+}) {
   const id = row?.id || station?.id
   const name = row?.name || station?.name || 'Loading station…'
   const place = station || row
@@ -164,6 +179,7 @@ function StationPlot({ station, row, forecastRow, forecastLoading, avalanche, me
       </header>
       {open && (
         <div className="plot-body">
+          <RadarMap station={place} reach={reach} compact={compact} active={radarActive} />
           {!ready && <p className="chart-empty">Fetching live observations.</p>}
           {ready && row.error && <p className="warn">{row.error}</p>}
           {ready && !row.error && (
@@ -329,9 +345,55 @@ export default function PlotsView({
   active = true,
 }) {
   const [query, setQuery] = useState('')
+  const [motionById, setMotionById] = useState({})
   const list = stations.filter((station) => matchesQuery(station, query))
   const rangeMeta = RANGES.find((item) => item.id === range) || RANGES[2]
   const byId = new Map(stations.map((station) => [station.id, station]))
+  const selectedStations = selected.map((id) => byId.get(id)).filter(Boolean)
+  const motionKey = selectedStations.map((station) => `${station.id}:${station.lat}:${station.lon}`).join(';')
+
+  useEffect(() => {
+    if (!active || !selectedStations.length) return undefined
+    let stop = false
+    const pts = selectedStations
+      .filter((station) => Number.isFinite(Number(station.lat)) && Number.isFinite(Number(station.lon)))
+      .map((station) => `${station.lat},${station.lon}`)
+      .join(';')
+    if (!pts) return undefined
+    fetch(`/api/storm-motion?pts=${encodeURIComponent(pts)}`)
+      .then((response) => response.json())
+      .then((data) => {
+        if (stop) return
+        const next = {}
+        selectedStations.forEach((station, index) => {
+          const row = data?.stations?.[index]
+          if (row?.speedMph != null && row?.fromDir != null) {
+            next[station.id] = {
+              speedMph: row.speedMph,
+              fromDir: row.fromDir,
+              source: row.source || 'open-meteo-700hPa',
+              sourceLabel: row.sourceLabel || 'Open-Meteo 700 hPa',
+            }
+          }
+        })
+        setMotionById(next)
+      })
+      .catch(() => {
+        if (!stop) setMotionById({})
+      })
+    return () => {
+      stop = true
+    }
+  }, [active, motionKey])
+
+  const reachById = useMemo(() => {
+    const next = {}
+    for (const station of selectedStations) {
+      const motion = motionById[station.id] || motionFromForecast(forecastById?.[station.id]?.points) || DEFAULT_MOTION
+      next[station.id] = reachForStation(station, motion)
+    }
+    return next
+  }, [forecastById, motionById, selectedStations])
 
   return (
     <div className="plots" data-testid="plots-view">
@@ -362,11 +424,6 @@ export default function PlotsView({
         </ul>
       </aside>}
       <div className="plot-column">
-        <RadarMap
-          stations={selected.map((id) => byId.get(id)).filter(Boolean)}
-          compact={compact}
-          active={active}
-        />
         <div className="fold-bar" role="group" aria-label="Plot panels">
           <button type="button" onClick={() => onOpen?.(selected)}>
             Expand all
@@ -401,6 +458,9 @@ export default function PlotsView({
               onOpen(open.includes(stationId) ? open.filter((item) => item !== stationId) : [...open, stationId].slice(0, 8))
             }}
             onRemove={onToggle}
+            reach={reachById[id]}
+            compact={compact}
+            radarActive={active}
           />
         ))}
       </div>

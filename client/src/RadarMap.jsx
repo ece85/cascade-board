@@ -1,19 +1,34 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { CircleMarker, MapContainer, TileLayer, Tooltip, WMSTileLayer, ZoomControl, useMap } from 'react-leaflet'
+import { Circle, CircleMarker, MapContainer, TileLayer, Tooltip, WMSTileLayer, ZoomControl, useMap } from 'react-leaflet'
 import { fmtWhen, tileLayerProps } from './format'
 import {
   DEFAULT_RADAR,
+  IMERG_LAYER,
   INTENSITY_STOPS,
   TYPE_LEGEND,
-  boundsForStations,
+  boundsForReach,
+  compassLabel,
   frameAt,
   radarTimeMs,
-  stationsWithCoords,
+  reachForStation,
 } from './radar'
 
 const REFRESH_MS = 2 * 60 * 1000
 const LOOP_MS = 700
 const TILE_FAIL_LIMIT = 4
+
+let radarShare = { at: 0, promise: null }
+
+function loadSharedRadar() {
+  if (radarShare.promise && Date.now() - radarShare.at < 60 * 1000) return radarShare.promise
+  radarShare = {
+    at: Date.now(),
+    promise: fetch('/api/radar')
+      .then((response) => response.json())
+      .catch(() => DEFAULT_RADAR),
+  }
+  return radarShare.promise
+}
 
 function ResizeRadar({ active }) {
   const map = useMap()
@@ -25,11 +40,11 @@ function ResizeRadar({ active }) {
   return null
 }
 
-function FitStations({ stations }) {
+function FitReach({ station, reach }) {
   const map = useMap()
-  const bounds = useMemo(() => boundsForStations(stations), [stations])
+  const bounds = useMemo(() => boundsForReach(station, reach), [station, reach])
   useEffect(() => {
-    map.fitBounds(bounds, { padding: [18, 18], maxZoom: 8, animate: false })
+    map.fitBounds(bounds, { padding: [12, 12], maxZoom: 8, animate: false })
   }, [bounds, map])
   return null
 }
@@ -63,10 +78,11 @@ function mergeRadar(data) {
     fallback: data.fallback === undefined ? DEFAULT_RADAR.fallback : data.fallback,
     intensityFallback: data.intensityFallback || DEFAULT_RADAR.intensityFallback,
     typeLegend: data.typeLegend?.length ? data.typeLegend : TYPE_LEGEND,
+    satellite: data.satellite === null ? null : data.satellite || IMERG_LAYER,
   }
 }
 
-export default function RadarMap({ stations = [], compact = false, active = true }) {
+export default function RadarMap({ station, reach, compact = false, active = true }) {
   const [radar, setRadar] = useState(DEFAULT_RADAR)
   const [mode, setMode] = useState('both')
   const [frame, setFrame] = useState(-1)
@@ -74,36 +90,39 @@ export default function RadarMap({ stations = [], compact = false, active = true
   const [host, setHost] = useState('primary')
   const [typeFailed, setTypeFailed] = useState(false)
   const [intensityFailed, setIntensityFailed] = useState(false)
+  const [satelliteFailed, setSatelliteFailed] = useState(false)
   const typeErrors = useRef(0)
   const intensityErrors = useRef(0)
-  const placed = useMemo(() => stationsWithCoords(stations), [stations])
+  const satelliteErrors = useRef(0)
   const frames = radar.frames || []
   const frameIndex = frame < 0 ? Math.max(0, frames.length - 1) : frame
   const times = frameAt(radar, frames.length ? frameIndex : -1)
   const observedMs = radarTimeMs(times.typeTime || times.intensityTime || radar.observedAt)
+  const place = station && Number.isFinite(Number(station.lat)) && Number.isFinite(Number(station.lon)) ? station : null
+  const view = reach || (place ? reachForStation(place) : null)
 
   useEffect(() => {
     if (!active) return undefined
     let stop = false
     async function load() {
-      try {
-        const response = await fetch('/api/radar')
-        const data = await response.json()
-        if (!stop) {
-          setRadar(mergeRadar(data))
-          setHost('primary')
-          setTypeFailed(false)
-          setIntensityFailed(false)
-          typeErrors.current = 0
-          intensityErrors.current = 0
-          setFrame(-1)
-        }
-      } catch {
-        if (!stop) setRadar((current) => current || DEFAULT_RADAR)
+      const data = await loadSharedRadar()
+      if (!stop) {
+        setRadar(mergeRadar(data))
+        setHost('primary')
+        setTypeFailed(false)
+        setIntensityFailed(false)
+        setSatelliteFailed(false)
+        typeErrors.current = 0
+        intensityErrors.current = 0
+        satelliteErrors.current = 0
+        setFrame(-1)
       }
     }
     load()
-    const timer = setInterval(load, REFRESH_MS)
+    const timer = setInterval(() => {
+      radarShare = { at: 0, promise: null }
+      load()
+    }, REFRESH_MS)
     return () => {
       stop = true
       clearInterval(timer)
@@ -130,6 +149,7 @@ export default function RadarMap({ stations = [], compact = false, active = true
       : radar.intensity
   const showType = Boolean(typeLayer) && (mode === 'both' || mode === 'type')
   const showIntensity = Boolean(intensityLayer) && (mode === 'both' || mode === 'intensity' || !showType)
+  const satellite = !satelliteFailed ? radar.satellite || IMERG_LAYER : null
   const sourceLabel = intensityFailed
     ? radar.intensityFallback?.label || 'NEXRAD mosaic'
     : usingFallbackHost
@@ -158,17 +178,39 @@ export default function RadarMap({ stations = [], compact = false, active = true
     setIntensityFailed(true)
   }
 
-  if (!active) {
-    return <section className="radar-panel" data-testid="radar-map" data-active="false" />
+  function onSatelliteError() {
+    satelliteErrors.current += 1
+    if (satelliteErrors.current < TILE_FAIL_LIMIT) return
+    setSatelliteFailed(true)
   }
 
+  if (!active || !place || !view) {
+    return <section className="radar-panel" data-testid="radar-map" data-active="false" data-station={station?.id || ''} />
+  }
+
+  const reachMiles = Math.round(view.miles)
+  const reachSpeed = Math.round(view.speedMph)
+  const fromLabel = compassLabel(view.fromDir)
+
   return (
-    <section className={`radar-panel${compact ? ' is-compact' : ''}`} data-testid="radar-map" data-host={host} data-mode={mode}>
+    <section
+      className={`radar-panel${compact ? ' is-compact' : ''}`}
+      data-testid="radar-map"
+      data-station={place.id || ''}
+      data-host={host}
+      data-mode={mode}
+      data-reach-mi={reachMiles}
+    >
       <header className="radar-head">
         <div>
           <h2>Radar</h2>
           <p className="radar-time" data-testid="radar-time">
             {observedMs ? `Observed ${fmtWhen(observedMs)}` : 'Waiting for the latest radar scan'}
+          </p>
+          <p className="radar-reach" data-testid="radar-reach">
+            12 h reach {reachMiles} mi · {reachSpeed} mph from {fromLabel}
+            {view.clamped ? ' · speed limited to 10–60 mph' : ''}
+            {` · ${view.sourceLabel}`}
           </p>
         </div>
         <div className="radar-modes" role="group" aria-label="Radar overlay">
@@ -185,8 +227,8 @@ export default function RadarMap({ stations = [], compact = false, active = true
       </header>
       <div className="radar-map">
         <MapContainer
-          bounds={boundsForStations(placed)}
-          minZoom={5}
+          bounds={boundsForReach(place, view)}
+          minZoom={4}
           maxZoom={10}
           zoomControl={false}
           dragging={!compact}
@@ -197,6 +239,18 @@ export default function RadarMap({ stations = [], compact = false, active = true
           className="radar-leaflet"
         >
           <TileLayer {...tileLayerProps('usgs')} />
+          {satellite && (
+            <WMSTileLayer
+              key={`imerg-${satellite.url}`}
+              url={satellite.url}
+              layers={satellite.layer}
+              format="image/png"
+              transparent
+              version="1.1.1"
+              opacity={0.55}
+              eventHandlers={{ tileerror: onSatelliteError }}
+            />
+          )}
           {showIntensity && intensityLayer?.kind === 'wms' && (
             <WMSTileLayer
               key={`intensity-${intensityLayer.url}-${times.intensityTime || 'latest'}`}
@@ -232,19 +286,21 @@ export default function RadarMap({ stations = [], compact = false, active = true
               eventHandlers={{ tileerror: onTypeError }}
             />
           )}
-          {placed.map((station) => (
-            <CircleMarker
-              key={station.id}
-              center={[station.lat, station.lon]}
-              radius={7}
-              pathOptions={{ color: '#f4e7c5', weight: 2.5, fillColor: '#1d4ed8', fillOpacity: 0.95 }}
-            >
-              <Tooltip>{station.name}</Tooltip>
-            </CircleMarker>
-          ))}
+          <Circle
+            center={[place.lat, place.lon]}
+            radius={view.miles * 1609.34}
+            pathOptions={{ color: '#f4e7c5', weight: 1.5, fillOpacity: 0.04, dashArray: '6 6' }}
+          />
+          <CircleMarker
+            center={[place.lat, place.lon]}
+            radius={7}
+            pathOptions={{ color: '#f4e7c5', weight: 2.5, fillColor: '#1d4ed8', fillOpacity: 0.95 }}
+          >
+            <Tooltip>{place.name}</Tooltip>
+          </CircleMarker>
           <ZoomControl position="bottomright" />
           <ResizeRadar active={active} />
-          <FitStations stations={placed} />
+          <FitReach station={place} reach={view} />
           <ScrollFriendly compact={compact} />
         </MapContainer>
       </div>
@@ -275,6 +331,7 @@ export default function RadarMap({ stations = [], compact = false, active = true
           {sourceLabel}
           {typeFailed || !typeLayer ? ' · precip type unavailable' : ''}
           {intensityFailed ? ' · intensity fallback' : ''}
+          {satellite ? ' · IMERG satellite rate offshore' : ' · radar coverage ends where echoes stop'}
         </p>
         {frames.length > 1 && (
           <button
@@ -290,7 +347,10 @@ export default function RadarMap({ stations = [], compact = false, active = true
           </button>
         )}
       </div>
-      <p className="radar-attr">{radar.attribution || DEFAULT_RADAR.attribution}</p>
+      <p className="radar-attr">
+        {radar.attribution || DEFAULT_RADAR.attribution} IMERG is a satellite precipitation rate, not radar and not precip type.
+        The dashed ring is the 12-hour travel distance. The view is biased upstream.
+      </p>
     </section>
   )
 }
