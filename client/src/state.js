@@ -13,6 +13,7 @@ export const DEFAULT_STATE = {
   basemap: 'topo',
   model: 'gfs_pgrb2_0p25',
   open: [],
+  radarCollapsed: [],
 }
 
 const VIEWS = new Set(['map', 'plots'])
@@ -39,6 +40,21 @@ function cleanOpen(value) {
   return [...new Set(list.map((item) => String(item).trim()).filter(Boolean))].slice(0, 8)
 }
 
+function cleanRadarCollapsed(value) {
+  if (value == null) return []
+  const list = Array.isArray(value) ? value : String(value).split(',')
+  return [...new Set(list.map((item) => String(item).trim()).filter(Boolean))].slice(0, 40)
+}
+
+function savedRadarCollapsed() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null')
+    return cleanRadarCollapsed(saved?.radarCollapsed)
+  } catch {
+    return []
+  }
+}
+
 function decode(params) {
   return {
     view: VIEWS.has(params.get('view')) ? params.get('view') : DEFAULT_STATE.view,
@@ -55,7 +71,9 @@ function decode(params) {
 
 export function loadState() {
   const params = new URLSearchParams(window.location.search)
-  if (['view', 'src', 'r', 'm', 's', 'stat', 'b', 'open', 'model'].some((key) => params.has(key))) return decode(params)
+  if (['view', 'src', 'r', 'm', 's', 'stat', 'b', 'open', 'model'].some((key) => params.has(key))) {
+    return { ...decode(params), radarCollapsed: savedRadarCollapsed() }
+  }
   try {
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null')
     if (saved && typeof saved === 'object') {
@@ -71,6 +89,7 @@ export function loadState() {
         metrics: cleanMetrics(saved.metrics || DEFAULT_STATE.metrics),
         selected: cleanSelected(saved.selected || DEFAULT_STATE.selected),
         open: cleanOpen(saved.open),
+        radarCollapsed: cleanRadarCollapsed(saved.radarCollapsed),
       }
     }
   } catch {

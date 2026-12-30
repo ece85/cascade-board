@@ -81,6 +81,15 @@ describe('basemap and view state', () => {
     expect(window.location.search).toContain('open=')
   })
 
+  it('defaults radar maps to expanded and remembers a collapsed radar across a URL reload', () => {
+    expect(loadState().radarCollapsed).toEqual([])
+    persistState({ ...DEFAULT_STATE, view: 'plots', open: ['nwac:43'], radarCollapsed: ['nwac:43'] })
+    expect(JSON.parse(localStorage.getItem('cascade-board-v1')).radarCollapsed).toEqual(['nwac:43'])
+    expect(window.location.search).toContain('view=plots')
+    expect(loadState().radarCollapsed).toEqual(['nwac:43'])
+    expect(loadState().open).toEqual(['nwac:43'])
+  })
+
   it('remembers which plot panels are expanded', () => {
     setSearch('?view=plots&open=nwac:42,snotel:1')
     expect(loadState().open).toEqual(['nwac:42', 'snotel:1'])

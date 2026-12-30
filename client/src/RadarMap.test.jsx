@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import RadarMap, { resetRadarShare } from './RadarMap'
 import { DEFAULT_RADAR, reachForStation } from './radar'
@@ -176,6 +177,46 @@ describe('station radar map', () => {
     await waitFor(() => {
       expect(screen.getByTestId('radar-time').textContent).toMatch(/Observed/)
       expect(screen.getAllByTestId('wms-layer').length).toBeGreaterThan(0)
+    })
+  })
+
+  it('collapses to a header, stops the lapse, and expands back to the live view', async () => {
+    function Harness() {
+      const [collapsed, setCollapsed] = useState(false)
+      return (
+        <RadarMap
+          station={station}
+          reach={reach}
+          compact
+          active
+          collapsed={collapsed}
+          onToggleCollapsed={() => setCollapsed((value) => !value)}
+        />
+      )
+    }
+    render(<Harness />)
+    await waitFor(() => {
+      expect(screen.getByTestId('radar-time').textContent).toMatch(/Observed/)
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Play 12 hours' }))
+    await waitFor(() => {
+      expect(screen.getByTestId('radar-lapse-note').textContent).toMatch(/precip type is not in the archive/)
+    })
+    const callsBeforeCollapse = fetch.mock.calls.length
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse radar' }))
+    expect(screen.getByTestId('radar-map').getAttribute('data-collapsed')).toBe('true')
+    expect(screen.getByRole('button', { name: 'Expand radar' }).getAttribute('aria-expanded')).toBe('false')
+    expect(screen.queryByTestId('radar-leaflet')).toBeNull()
+    expect(screen.queryByTestId('radar-lapse-note')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull()
+    expect(screen.queryByTestId('tile-layer')).toBeNull()
+    expect(fetch.mock.calls.length).toBe(callsBeforeCollapse)
+    fireEvent.click(screen.getByRole('button', { name: 'Expand radar' }))
+    await waitFor(() => {
+      expect(screen.getByTestId('radar-map').getAttribute('data-collapsed')).toBe('false')
+      expect(screen.getByTestId('radar-leaflet')).toBeTruthy()
+      expect(screen.getByTestId('radar-time').textContent).toMatch(/Observed/)
+      expect(screen.getByRole('button', { name: 'Play 12 hours' })).toBeTruthy()
     })
   })
 

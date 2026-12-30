@@ -134,7 +134,14 @@ function mergeRadar(data) {
   }
 }
 
-export default function RadarMap({ station, reach, compact = false, active = true }) {
+export default function RadarMap({
+  station,
+  reach,
+  compact = false,
+  active = true,
+  collapsed = false,
+  onToggleCollapsed,
+}) {
   const [radar, setRadar] = useState(DEFAULT_RADAR)
   const [mode, setMode] = useState('both')
   const [frame, setFrame] = useState(-1)
@@ -164,9 +171,10 @@ export default function RadarMap({ station, reach, compact = false, active = tru
     : radarTimeMs(times.typeTime || times.intensityTime || radar.observedAt)
   const place = station && Number.isFinite(Number(station.lat)) && Number.isFinite(Number(station.lon)) ? station : null
   const view = reach || (place ? reachForStation(place) : null)
+  const mapLive = active && !collapsed
 
   useEffect(() => {
-    if (!active) return undefined
+    if (!mapLive) return undefined
     let stop = false
     async function load() {
       const data = await loadSharedRadar()
@@ -195,11 +203,21 @@ export default function RadarMap({ station, reach, compact = false, active = tru
       stop = true
       clearInterval(timer)
     }
-  }, [active])
+  }, [mapLive])
 
   useEffect(() => {
     lapseOnRef.current = lapseOn
   }, [lapseOn])
+
+  useEffect(() => {
+    if (!collapsed) return
+    setPlaying(false)
+    setLapseOn(false)
+    setLapseIndex(0)
+    setLapseFillFailed(false)
+    setLapseReady({})
+    setLapseError('')
+  }, [collapsed])
 
   useEffect(() => {
     setLapseFillFailed(false)
@@ -319,6 +337,31 @@ export default function RadarMap({ station, reach, compact = false, active = tru
     return <section className="radar-panel" data-testid="radar-map" data-active="false" data-station={station?.id || ''} />
   }
 
+  if (collapsed) {
+    return (
+      <section
+        className={`radar-panel is-collapsed${compact ? ' is-compact' : ''}`}
+        data-testid="radar-map"
+        data-station={place.id || ''}
+        data-active="false"
+        data-collapsed="true"
+      >
+        <button
+          type="button"
+          className="radar-fold-toggle"
+          aria-expanded="false"
+          aria-label="Expand radar"
+          onClick={() => onToggleCollapsed?.()}
+        >
+          <span className="chevron" aria-hidden="true">
+            ▸
+          </span>
+          <h2>Radar</h2>
+        </button>
+      </section>
+    )
+  }
+
   const shown = reachDisplay(view)
   const reachMiles = shown.miles
   const reachSpeed = Number.isInteger(shown.speedMph) ? String(shown.speedMph) : shown.speedMph.toFixed(1)
@@ -333,10 +376,22 @@ export default function RadarMap({ station, reach, compact = false, active = tru
       data-host={host}
       data-mode={mode}
       data-reach-mi={reachMiles}
+      data-collapsed="false"
     >
       <header className="radar-head">
         <div>
-          <h2>Radar</h2>
+          <button
+            type="button"
+            className="radar-fold-toggle"
+            aria-expanded="true"
+            aria-label="Collapse radar"
+            onClick={() => onToggleCollapsed?.()}
+          >
+            <span className="chevron" aria-hidden="true">
+              ▾
+            </span>
+            <h2>Radar</h2>
+          </button>
           <p className="radar-time" data-testid="radar-time">
             {lapseOn && observedMs
               ? `Frame ${fmtWhen(observedMs)}`
@@ -485,7 +540,7 @@ export default function RadarMap({ station, reach, compact = false, active = tru
             <Tooltip>{place.name}</Tooltip>
           </CircleMarker>
           <ZoomControl position="bottomright" />
-          <ResizeRadar active={active} />
+          <ResizeRadar active={mapLive} />
           <FitReach station={place} reach={view} resetNonce={resetNonce} />
           <MapGestures compact={compact} />
         </MapContainer>

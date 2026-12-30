@@ -5,9 +5,11 @@ import PlotsView from './PlotsView'
 import { skiOutlook } from './outlook'
 
 vi.mock('./RadarMap', () => ({
-  default: ({ station }) => (
-    <section data-testid="radar-map" data-station={station?.id || ''}>
-      Radar
+  default: ({ station, collapsed, onToggleCollapsed }) => (
+    <section data-testid="radar-map" data-station={station?.id || ''} data-collapsed={collapsed ? 'true' : 'false'}>
+      <button type="button" onClick={onToggleCollapsed}>
+        {collapsed ? 'Expand radar' : 'Collapse radar'}
+      </button>
     </section>
   ),
 }))
@@ -68,8 +70,9 @@ const AVALANCHE = {
   ],
 }
 
-function Harness({ initial = [] }) {
+function Harness({ initial = [], radarInitial = [] }) {
   const [open, setOpen] = useState(initial)
+  const [radarCollapsed, setRadarCollapsed] = useState(radarInitial)
   return (
     <PlotsView
       stations={[HOOD, SOUTH]}
@@ -83,6 +86,8 @@ function Harness({ initial = [] }) {
       }}
       avalanche={AVALANCHE}
       open={open}
+      radarCollapsed={radarCollapsed}
+      onRadarCollapsed={setRadarCollapsed}
       metrics={[]}
       range="7d"
       onToggle={() => {}}
@@ -121,6 +126,15 @@ describe('collapsible plot panels', () => {
       'nwac:42',
       'snotel:999:OR:SNTL',
     ])
+  })
+
+  it('collapses one station radar without collapsing the other station map', () => {
+    render(<Harness initial={[HOOD.id, SOUTH.id]} />)
+    const maps = screen.getAllByTestId('radar-map')
+    expect(maps.map((node) => node.getAttribute('data-collapsed'))).toEqual(['false', 'false'])
+    fireEvent.click(screen.getAllByRole('button', { name: 'Collapse radar' })[0])
+    expect(screen.getAllByTestId('radar-map').map((node) => node.getAttribute('data-collapsed'))).toEqual(['true', 'false'])
+    expect(screen.getAllByRole('heading', { name: 'Avalanche forecast' })).toHaveLength(2)
   })
 
   it('starts collapsed and expands one location to its avalanche forecast', () => {

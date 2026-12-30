@@ -104,6 +104,8 @@ function StationPlot({
   reach,
   compact,
   radarActive,
+  radarCollapsed,
+  onToggleRadar,
 }) {
   const id = row?.id || station?.id
   const name = row?.name || station?.name || 'Loading station…'
@@ -179,7 +181,14 @@ function StationPlot({
       </header>
       {open && (
         <div className="plot-body">
-          <RadarMap station={place} reach={reach} compact={compact} active={radarActive} />
+          <RadarMap
+            station={place}
+            reach={reach}
+            compact={compact}
+            active={radarActive}
+            collapsed={Boolean(radarCollapsed)}
+            onToggleCollapsed={() => onToggleRadar?.(id)}
+          />
           {!ready && <p className="chart-empty">Fetching live observations.</p>}
           {ready && row.error && <p className="warn">{row.error}</p>}
           {ready && !row.error && (
@@ -343,6 +352,8 @@ export default function PlotsView({
   limitMsg,
   compact = false,
   active = true,
+  radarCollapsed = [],
+  onRadarCollapsed,
 }) {
   const [query, setQuery] = useState('')
   const [motionById, setMotionById] = useState({})
@@ -461,6 +472,15 @@ export default function PlotsView({
             reach={reachById[id]}
             compact={compact}
             radarActive={active}
+            radarCollapsed={radarCollapsed.includes(id)}
+            onToggleRadar={(stationId) => {
+              if (!onRadarCollapsed) return
+              onRadarCollapsed(
+                radarCollapsed.includes(stationId)
+                  ? radarCollapsed.filter((item) => item !== stationId)
+                  : [...radarCollapsed, stationId],
+              )
+            }}
           />
         ))}
       </div>

@@ -397,6 +397,8 @@ export default function App() {
             onToggle={toggle}
             onMetrics={toggleMetric}
             onOpen={(open) => patch({ open })}
+            radarCollapsed={state.radarCollapsed || []}
+            onRadarCollapsed={(radarCollapsed) => patch({ radarCollapsed })}
             limitMsg={limitMsg}
             compact={compact}
             active={state.view === 'plots'}

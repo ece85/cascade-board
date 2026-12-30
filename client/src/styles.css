@@ -278,6 +278,20 @@ aside {
   margin-bottom: 10px;
 }
 .radar-head h2 { margin: 0; font-size: 18px; }
+.radar-fold-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  padding: 4px 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+}
+.radar-fold-toggle h2 { margin: 0; font-size: 18px; }
+.radar-panel.is-collapsed { padding-top: 6px; padding-bottom: 6px; }
+.radar-panel.is-collapsed .radar-fold-toggle { margin: 0; }
 .radar-time, .radar-fill-time, .radar-reach, .radar-foot p, .radar-attr, .radar-legend span {
   margin: 4px 0 0;
   color: var(--muted);
