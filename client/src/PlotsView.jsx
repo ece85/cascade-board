@@ -239,6 +239,10 @@ function StationPlot({
               series={snowChart.series}
               lines={snowChart.lines}
               overlay={snowChart.overlay}
+              cloudCover
+              cloudReady={Boolean(forecastRow?.points?.length)}
+              cloudSource={forecastRow?.cloudSource}
+              cloudNote={forecastRow?.cloudNote}
             />
           </ChartBlock>
         )}

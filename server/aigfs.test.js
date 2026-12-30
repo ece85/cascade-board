@@ -80,7 +80,7 @@ test('step precipitation is summed before it is differenced, and snow follows th
   assert.equal(steps[0].stepMs, 6 * 60 * 60 * 1000)
 })
 
-test('a NOMADS 429 switches the run to AWS and does not call Open-Meteo', async () => {
+test('a NOMADS 429 switches the run to AWS and reads cloud cover from Open-Meteo', async () => {
   const urls = []
   const ranges = []
   let decoded = 0
@@ -112,11 +112,23 @@ test('a NOMADS 429 switches the run to AWS and does not call Open-Meteo', async 
         message({ category: 1, parameter: 8, rangeHours: 6, template: 8 }, 25.4),
       ]
     },
-    fetchOpenMeteo: async () => {
-      throw new Error('Open-Meteo should not be called when AWS has the files')
+    fetchOpenMeteo: async (model) => {
+      assert.equal(model, AIGFS_OPEN_METEO_MODEL)
+      const run = aigfsCycleCandidates(now)[0].runTime
+      return {
+        stations: {
+          'nwac:43': [
+            { t: run + 6 * 60 * 60 * 1000, cloudCoverPct: 74 },
+            { t: run + 12 * 60 * 60 * 1000, cloudCoverPct: 21 },
+          ],
+        },
+      }
     },
   })
   assert.equal(fetched.sourceLabel, 'AWS Open Data')
+  assert.equal(fetched.cloudSource, 'Open-Meteo ncep_aigfs025')
+  assert.equal(fetched.stations['nwac:43'][0].cloudCoverPct, 74)
+  assert.equal(fetched.stations['nwac:43'][1].cloudCoverPct, 21)
   assert.equal(fetched.fieldNote, 'no gusts or freezing level')
   assert.equal(fetched.snowRatio, 10)
   assert.equal(fetched.stations['nwac:43'][0].snowIn, 10)
@@ -210,6 +222,29 @@ test('a NOMADS hour that AWS has not published yet is retried and kept', async (
   assert.equal(fetched.sourceLabel, 'NOAA NOMADS')
   assert.equal(fetched.hoursReceived, 1)
   assert.equal(fetched.stations['nwac:43'][0].snowIn, 10)
+})
+
+test('a failed AIGFS cloud fetch keeps the GRIB snow forecast and marks cloud cover unavailable', async () => {
+  const fetched = await ingestAigfsRun([{ id: 'nwac:43', lat: 90, lon: 0 }], {
+    now: Date.parse('2026-12-14T14:00:00Z'),
+    leadHours: [6],
+    fetchIndex: async () => IDX,
+    fetchRange: async () => Buffer.from('GRIB'),
+    decodeGrib: () => [
+      message({ category: 0, parameter: 0, levelType: 103, level: 2, template: 0 }, 268),
+      message({ category: 2, parameter: 2, levelType: 103, level: 10, template: 0 }, 0),
+      message({ category: 2, parameter: 3, levelType: 103, level: 10, template: 0 }, 0),
+      message({ category: 1, parameter: 8, rangeHours: 6, template: 8 }, 25.4),
+    ],
+    fetchOpenMeteo: async () => {
+      throw Object.assign(new Error('HTTP 429'), { status: 429 })
+    },
+  })
+  assert.equal(fetched.sourceLabel, 'NOAA NOMADS')
+  assert.equal(fetched.stations['nwac:43'][0].snowIn, 10)
+  assert.equal(fetched.stations['nwac:43'][0].cloudCoverPct ?? null, null)
+  assert.equal(fetched.cloudSource, null)
+  assert.equal(fetched.cloudNote, 'Cloud cover unavailable')
 })
 
 test('both GRIB hosts failing uses Open-Meteo ncep_aigfs025 once, and a fresh copy is kept', async () => {

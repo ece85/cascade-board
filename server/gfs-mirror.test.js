@@ -10,6 +10,9 @@ const IDX = [
   '13:9400:d=2026121018:APCP:surface:0-3 hour acc fcst:',
   '14:9800:d=2026121018:CSNOW:surface:3 hour fcst:',
   '15:10000:d=2026121018:HGT:500 mb:3 hour fcst:',
+  '16:11000:d=2026121018:TCDC:entire atmosphere:3 hour fcst:',
+  '17:11800:d=2026121018:TCDC:entire atmosphere:0-3 hour ave fcst:',
+  '18:12600:d=2026121018:HGT:0C isotherm:3 hour fcst:',
 ].join('\n')
 
 test('the GFS index selects surface messages and the byte range of each one', () => {
@@ -25,6 +28,11 @@ test('the GFS index selects surface messages and the byte range of each one', ()
   assert.equal(precip[1].end, 9800)
   assert.equal(ranges.some((range) => range.level === '2 mb'), false)
   assert.equal(ranges.some((range) => range.level === '500 mb'), false)
+  const cloud = ranges.filter((range) => range.variable === 'TCDC')
+  assert.equal(cloud.length, 1)
+  assert.equal(cloud[0].forecast, '3 hour fcst')
+  assert.equal(cloud[0].offset, 11000)
+  assert.equal(cloud[0].end, 11800)
 })
 
 test('the mirror URL is the public AWS object for that cycle and hour', () => {

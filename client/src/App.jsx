@@ -152,6 +152,8 @@ export default function App() {
             totals: totals.get(series.id) || null,
             runTime: data.runTime,
             modelLabel: data.modelLabel,
+            cloudSource: data.cloudSource || null,
+            cloudNote: data.cloudNote || null,
           }
         }
         setForecastById(next)
@@ -273,6 +275,8 @@ export default function App() {
               totals: totals.get(series.id) || null,
               runTime: forecastData.runTime,
               modelLabel: forecastData.modelLabel,
+              cloudSource: forecastData.cloudSource || null,
+              cloudNote: forecastData.cloudNote || null,
             }
           }
           setForecastById((current) => ({ ...current, ...next }))

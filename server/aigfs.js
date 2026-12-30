@@ -1,3 +1,4 @@
+import { cloudFields, mergeCloudCover } from './cloud.js'
 import { hasForecastData, isRetryableUpstream } from './forecast-keep.js'
 import { decodeGrib as decodeGribReal, gridIndex } from './grib2.js'
 import { fetchBuffer, fetchText } from './http.js'
@@ -327,7 +328,7 @@ export async function ingestAigfsRun(stations, options = {}) {
 
   if (cycle) {
     try {
-      return await downloadCycle(cycle, stations, {
+      const record = await downloadCycle(cycle, stations, {
         fetchIndex,
         fetchRange,
         decode,
@@ -337,6 +338,7 @@ export async function ingestAigfsRun(stations, options = {}) {
         stepsFromSamples: tools.stepsFromSamples,
         onPartial: options.onPartial,
       })
+      return await attachAigfsCloud(record, stations, fetchFallback)
     } catch (error) {
       console.warn(`AIGFS GRIB failed (${error.message}); trying Open-Meteo ${AIGFS_OPEN_METEO_MODEL}`)
       if (freshOpenMeteo(previous, now)) return { unchanged: true }
@@ -356,5 +358,40 @@ export async function ingestAigfsRun(stations, options = {}) {
     runTime: fetched.runTime,
     hoursReceived: fetched.hoursReceived,
     stations: fetched.stations,
+    ...cloudFields(
+      fetched.stations,
+      'Open-Meteo ncep_aigfs025',
+      'Cloud cover is Open-Meteo ncep_aigfs025 total cloud cover.',
+    ),
+  }
+}
+
+// AIGFS surface GRIB has no total cloud cover. After a successful snow
+// ingest, cloud cover is read from Open-Meteo ncep_aigfs025 and matched by
+// time. A failed cloud fetch leaves the snow forecast in place and marks
+// cloud cover unavailable. A 429 is not retried on the other Open-Meteo host.
+async function attachAigfsCloud(record, stations, fetchFallback) {
+  try {
+    const clouds = await fetchFallback(AIGFS_OPEN_METEO_MODEL, stations)
+    const byId = {}
+    for (const station of stations) {
+      byId[station.id] = mergeCloudCover(record.stations?.[station.id], clouds.stations?.[station.id])
+    }
+    return {
+      ...record,
+      stations: byId,
+      ...cloudFields(
+        byId,
+        'Open-Meteo ncep_aigfs025',
+        'Cloud cover is Open-Meteo ncep_aigfs025 because the AIGFS surface GRIB has no total cloud cover.',
+      ),
+    }
+  } catch (error) {
+    console.warn(`AIGFS cloud cover unavailable (${error.message})`)
+    return {
+      ...record,
+      cloudSource: null,
+      cloudNote: 'Cloud cover unavailable',
+    }
   }
 }

@@ -120,6 +120,7 @@ export function withForecast(observed, forecastPoints, now = Date.now()) {
         gustMph: point.gustMph ?? null,
         windDir: point.windDir ?? null,
         freezingFt: point.freezingFt ?? null,
+        cloudCoverPct: point.cloudCoverPct ?? null,
         forecast: true,
       })
     }

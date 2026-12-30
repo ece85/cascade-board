@@ -6,6 +6,7 @@ import { cleanErrorMessage, hasForecastData, retainForecast, retryDelay } from '
 import { fetchGfsMirrorHour, gfsMirrorHasHour, isGfsServerError } from './gfs-mirror.js'
 import { decodeGrib, gridIndex } from './grib2.js'
 import { fetchBuffer, fetchText } from './http.js'
+import { cloudCoverPercent, cloudFields } from './cloud.js'
 import { fetchOpenMeteo, OPEN_METEO_SNOW_NOTE } from './openmeteo.js'
 
 export { accumulateSnow, HOUR_MS }
@@ -148,6 +149,7 @@ function filterUrl(cycle, hour) {
     'lev_10_m_above_ground=on',
     'lev_surface=on',
     'lev_0C_isotherm=on',
+    'lev_entire_atmosphere=on',
   ].join('&')
   const variables = [
     'var_TMP=on',
@@ -157,6 +159,7 @@ function filterUrl(cycle, hour) {
     'var_APCP=on',
     'var_HGT=on',
     'var_CSNOW=on',
+    'var_TCDC=on',
   ].join('&')
   return `https://nomads.ncep.noaa.gov/cgi-bin/filter_gfs_0p25.pl?file=${file}&${levels}&${variables}&subregion=&leftlon=${BBOX.left}&rightlon=${BBOX.right}&toplat=${BBOX.top}&bottomlat=${BBOX.bottom}&dir=${dir}`
 }
@@ -210,6 +213,16 @@ export function sampleHour(messages, index) {
   const accumulated = messages
     .filter((message) => message.product.category === 1 && message.product.parameter === 8 && message.product.rangeHours != null)
     .sort((a, b) => b.product.rangeHours - a.product.rangeHours)[0]
+  // Instantaneous total cloud cover is category 6, parameter 1, entire
+  // atmosphere. The period-average message has a range and is ignored.
+  const cloud = messages.find(
+    (message) =>
+      message.product.category === 6 &&
+      message.product.parameter === 1 &&
+      message.product.levelType === 10 &&
+      message.product.rangeHours == null,
+  )
+  const cloudValue = cloud && index >= 0 && Number.isFinite(cloud.values[index]) ? cloud.values[index] : null
   return {
     tempK: at((message) => message.product.category === 0 && message.product.parameter === 0 && message.product.levelType === 103 && message.product.level === 2),
     u: at((message) => message.product.category === 2 && message.product.parameter === 2 && message.product.levelType === 103 && message.product.level === 10),
@@ -218,6 +231,7 @@ export function sampleHour(messages, index) {
     freezeM: at((message) => message.product.category === 3 && message.product.parameter === 5 && message.product.levelType === 4),
     precipCumMm: accumulated && index >= 0 && Number.isFinite(accumulated.values[index]) ? accumulated.values[index] : null,
     snowCat: at((message) => message.product.category === 1 && message.product.parameter === 195 && message.product.template === 0),
+    cloudCoverPct: cloudCoverPercent(cloudValue),
   }
 }
 
@@ -253,6 +267,7 @@ export function stepsFromSamples(samples, runTime) {
       windMph,
       gustMph: sample.gust == null ? null : sample.gust * 2.2369362920544,
       windDir,
+      cloudCoverPct: cloudCoverPercent(sample.cloudCoverPct),
     })
     previousHour = sample.hour
   }
@@ -304,6 +319,8 @@ export function describeForecast(source, ids = [], now = Date.now(), meta = null
     horizonHours: meta?.horizonHours || HORIZON_HOURS,
     hoursReceived: source?.hoursReceived ?? null,
     partial: Boolean(source?.partial),
+    cloudSource: source?.cloudSource ?? null,
+    cloudNote: source?.cloudNote ?? null,
     stations,
     ...(wanted.size ? { series } : {}),
   }
@@ -387,6 +404,11 @@ function gfsRecord(cycle, mirror, stations, samples, received, hours, partial) {
     hoursReceived: received,
     hoursExpected: hours.length,
     stations: byId,
+    ...cloudFields(
+      byId,
+      mirror.sourceLabel || 'NOAA NOMADS',
+      'Cloud cover is GFS total cloud cover for the entire atmosphere.',
+    ),
   }
 }
 
@@ -524,6 +546,11 @@ async function ingestGfs(stations) {
       error: null,
       hoursReceived: fetched.hoursReceived,
       stations: fetched.stations,
+      ...cloudFields(
+        fetched.stations,
+        'Open-Meteo gfs_global',
+        'Cloud cover is Open-Meteo gfs_global because the GFS GRIB sources failed.',
+      ),
     }
   }
 }
@@ -545,6 +572,7 @@ async function ingestEcmwfModel(meta, stations, { force = false } = {}) {
         sourceLabel,
         snowNote: OPEN_METEO_SNOW_NOTE,
         source: openMeteoSource(sourceLabel),
+        ...cloudFields(result.stations, sourceLabel, 'Cloud cover is Open-Meteo total cloud cover.'),
       }
     },
     fetchEcmwf: () =>
@@ -579,6 +607,8 @@ function ecmwfRecord(meta, fetched) {
     partial: Boolean(fetched.partial),
     hoursReceived: fetched.hoursReceived,
     stations: fetched.stations,
+    cloudSource: fetched.cloudSource ?? null,
+    cloudNote: fetched.cloudNote ?? null,
   }
 }
 
@@ -615,6 +645,8 @@ function aigfsRecord(fetched) {
     partial: Boolean(fetched.partial),
     hoursReceived: fetched.hoursReceived,
     stations: fetched.stations,
+    cloudSource: fetched.cloudSource ?? null,
+    cloudNote: fetched.cloudNote ?? null,
   }
 }
 

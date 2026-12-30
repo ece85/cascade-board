@@ -72,8 +72,8 @@ test('accumulated metres become per-step amounts and snow follows sf or freezing
   const built = stepsFromEcmwf(
     'ifs',
     [
-      { hour: 3, tempK: 270, u: 2, v: 0, gust: 4, tp: 0.003, sf: 0.002 },
-      { hour: 6, tempK: 271, u: 1, v: 1, gust: null, tp: 0.005, sf: 0.002 },
+      { hour: 3, tempK: 270, u: 2, v: 0, gust: 4, tp: 0.003, sf: 0.002, tcc: 0.42 },
+      { hour: 6, tempK: 271, u: 1, v: 1, gust: null, tp: 0.005, sf: 0.002, tcc: 1 },
     ],
     Date.parse('2026-12-13T12:00:00Z'),
   )
@@ -86,9 +86,12 @@ test('accumulated metres become per-step amounts and snow follows sf or freezing
   assert.equal(built.steps[1].snowIn, 0)
   assert.ok(Math.abs(built.steps[1].precipIn - 0.002 * 39.37007874015748) < 1e-9)
   assert.ok(built.steps[0].gustMph > built.steps[0].windMph)
-  const fallback = stepsFromEcmwf('aifs', [{ hour: 6, tempK: 270, u: 0, v: 1, tp: 2.54, sf: null }], 0)
+  assert.equal(built.steps[0].cloudCoverPct, 42)
+  assert.equal(built.steps[1].cloudCoverPct, 100)
+  const fallback = stepsFromEcmwf('aifs', [{ hour: 6, tempK: 270, u: 0, v: 1, tp: 2.54, sf: null, tcc: 63 }], 0)
   assert.equal(fallback.usedTemp, true)
   assert.ok(Math.abs(fallback.steps[0].snowIn - (2.54 / 1000) * 39.37007874015748 * 10) < 1e-6)
+  assert.equal(fallback.steps[0].cloudCoverPct, 63)
 })
 
 test('CCSDS GRIB2 samples the nearest IFS cell for Mt Hood Meadows', () => {

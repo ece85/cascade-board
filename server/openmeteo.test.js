@@ -13,6 +13,7 @@ test('IFS native steps keep 3-hour snowfall and a missing hour stays missing', (
     wind_speed_10m: [12, 10, 8],
     wind_direction_10m: [270, 280, 290],
     wind_gusts_10m: [20, 18, 15],
+    cloud_cover: [80, null, 12],
   })
   assert.equal(steps.length, 3)
   assert.equal(steps[0].stepMs, 3 * HOUR_MS)
@@ -22,6 +23,9 @@ test('IFS native steps keep 3-hour snowfall and a missing hour stays missing', (
   assert.equal(steps[2].snowIn, 0)
   assert.equal(steps[0].tempF, 28)
   assert.equal(steps[0].gustMph, 20)
+  assert.equal(steps[0].cloudCoverPct, 80)
+  assert.equal(steps[1].cloudCoverPct, null)
+  assert.equal(steps[2].cloudCoverPct, 12)
   const now = Date.parse('2026-12-10T21:00:00Z')
   const day = accumulateSnow(steps, now, 6 * HOUR_MS)
   assert.equal(day.value, 1.5)
@@ -46,6 +50,7 @@ test('AIFS native steps are 6 hours and the Open-Meteo URL asks for that model',
   assert.match(url, /temporal_resolution=native/)
   assert.match(url, /snowfall_unit=inch/)
   assert.match(url, /latitude=45.33/)
+  assert.match(url, /cloud_cover/)
 })
 
 test('a model fetch maps rows back to station ids and ignores an empty sibling model', async () => {

@@ -271,8 +271,8 @@ describe('collapsible plot panels', () => {
           },
         }}
         forecastById={{
-          [nwac.id]: { totals: { snow24: 2 }, points: [{ t: now + hour, stepMs: hour, snowIn: 1, tempF: 24 }] },
-          [snotel.id]: { totals: { snow24: 2 }, points: [{ t: now + hour, stepMs: hour, snowIn: 1, tempF: 24 }] },
+          [nwac.id]: { totals: { snow24: 2 }, points: [{ t: now + hour, stepMs: hour, snowIn: 1, tempF: 24, cloudCoverPct: 80 }], cloudSource: 'NOAA NOMADS' },
+          [snotel.id]: { totals: { snow24: 2 }, points: [{ t: now + hour, stepMs: hour, snowIn: 1, tempF: 24, cloudCoverPct: 55 }], cloudSource: 'NOAA NOMADS' },
         }}
         avalanche={AVALANCHE}
         open={[nwac.id, snotel.id]}
@@ -289,7 +289,10 @@ describe('collapsible plot panels', () => {
     expect(nwacPanel.textContent).toMatch(/Accumulated snow/)
     expect(nwacPanel.textContent).not.toMatch(/New snow per hour/)
     expect(nwacPanel.querySelectorAll('rect').length).toBeGreaterThan(0)
-    expect([...nwacPanel.querySelectorAll('rect')].every((node) => node.getAttribute('data-night') === 'true' || node.classList.contains('night'))).toBe(true)
+    expect([...nwacPanel.querySelectorAll('rect')].every((node) => node.getAttribute('data-night') === 'true' || node.classList.contains('night') || node.getAttribute('data-cloud') === 'true')).toBe(true)
+    expect(nwacPanel.querySelector('[data-cloud="true"]')).toBeTruthy()
+    expect(nwacPanel.textContent).toMatch(/Cloud cover/)
+    expect(snotelPanel.querySelector('[data-cloud="true"]')).toBeTruthy()
     expect(nwacPanel.querySelector('path[data-series="precipSnowCumIn"]')).toBeTruthy()
     expect(nwacPanel.textContent).not.toMatch(/New snow/)
     expect(snotelPanel.textContent).toMatch(/New snow per hour/)

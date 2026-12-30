@@ -1,3 +1,4 @@
+import { cloudCoverPercent } from './cloud.js'
 import { isRetryableUpstream } from './forecast-keep.js'
 import { USER_AGENT } from './http.js'
 
@@ -74,6 +75,7 @@ export function stepsFromOpenMeteoHourly(hourly, units = {}) {
       windMph: finite(hourly.wind_speed_10m?.[index]),
       gustMph: finite(hourly.wind_gusts_10m?.[index]),
       windDir: finite(hourly.wind_direction_10m?.[index]),
+      cloudCoverPct: cloudCoverPercent(hourly.cloud_cover?.[index]),
     })
   }
   return steps
@@ -83,7 +85,7 @@ export function openMeteoUrl(modelId, stations, host = OPEN_METEO_HOSTS[0]) {
   const params = new URLSearchParams({
     latitude: stations.map((station) => station.lat).join(','),
     longitude: stations.map((station) => station.lon).join(','),
-    hourly: 'temperature_2m,precipitation,snowfall,wind_speed_10m,wind_direction_10m,wind_gusts_10m',
+    hourly: 'temperature_2m,precipitation,snowfall,wind_speed_10m,wind_direction_10m,wind_gusts_10m,cloud_cover',
     models: modelId,
     forecast_days: '14',
     timezone: 'GMT',

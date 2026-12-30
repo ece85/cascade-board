@@ -123,6 +123,7 @@ describe('map stat and plot metrics', () => {
           gustMph: 18,
           windDir: 270,
           freezingFt: 4000,
+          cloudCoverPct: 64,
         },
       ],
       now,
@@ -135,6 +136,9 @@ describe('map stat and plot metrics', () => {
     expect(points[3].precipCumIn).toBeCloseTo(1.8)
     expect(points[3].tempF).toBe(28)
     expect(points[3].freezingFt).toBe(4000)
+    expect(points[0].cloudCoverPct).toBeUndefined()
+    expect(points[1].cloudCoverPct).toBe(64)
+    expect(points[3].cloudCoverPct).toBe(64)
     expect(points.filter((point) => point.t > now).every((point) => point.forecast)).toBe(true)
   })
 

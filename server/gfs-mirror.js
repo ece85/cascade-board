@@ -16,6 +16,7 @@ export const GFS_SURFACE_FIELDS = [
   { variable: 'APCP', level: 'surface' },
   { variable: 'CSNOW', level: 'surface' },
   { variable: 'HGT', level: '0C isotherm' },
+  { variable: 'TCDC', level: 'entire atmosphere' },
 ]
 
 export function gfsFileName(cycle, hour) {
@@ -30,13 +31,14 @@ export function gfsObjectUrl(cycle, hour, base = S3_BASE) {
 export function parseGfsIdx(text) {
   const rows = []
   for (const line of String(text || '').split(/\r?\n/)) {
-    const match = line.match(/^(\d+):(\d+):d=\d+:([^:]+):([^:]+):/)
+    const match = line.match(/^(\d+):(\d+):d=\d+:([^:]+):([^:]+):(.*)$/)
     if (!match) continue
     rows.push({
       message: Number(match[1]),
       offset: Number(match[2]),
       variable: match[3],
       level: match[4],
+      forecast: match[5].trim().replace(/:$/, ''),
     })
   }
   return rows
@@ -48,6 +50,9 @@ export function gfsIdxRanges(rows, fields = GFS_SURFACE_FIELDS) {
   for (let index = 0; index < rows.length; index += 1) {
     const row = rows[index]
     if (!wanted.has(`${row.variable}|${row.level}`)) continue
+    // GFS publishes both an instantaneous total cloud cover and a period
+    // average. The plot uses the instantaneous field.
+    if (row.variable === 'TCDC' && /\bave\b/i.test(row.forecast || '')) continue
     const next = rows[index + 1]
     ranges.push({ ...row, end: next ? next.offset : null })
   }

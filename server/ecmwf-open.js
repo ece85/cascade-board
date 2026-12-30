@@ -1,3 +1,4 @@
+import { cloudFields, ecmwfCloudPercent } from './cloud.js'
 import { decodeMessage, gridIndex } from './grib2.js'
 import { isRetryableUpstream } from './forecast-keep.js'
 import { USER_AGENT } from './http.js'
@@ -21,8 +22,8 @@ export const ECMWF_SNOW_NOTE =
   'Snow is the ECMWF snowfall field (sf), converted from water equivalent to inches at 10:1. IFS stores sf in metres and AIFS stores it in kg/m². If sf is missing, snow is 10:1 from precipitation while 2 m temperature is at or below freezing.'
 
 const FIELDS = {
-  ifs: ['2t', '10u', '10v', '10fg', 'tp', 'sf'],
-  aifs: ['2t', '10u', '10v', 'tp', 'sf'],
+  ifs: ['2t', '10u', '10v', '10fg', 'tp', 'sf', 'tcc'],
+  aifs: ['2t', '10u', '10v', 'tp', 'sf', 'tcc'],
 }
 
 // The first answer wins, and later files stay on that mirror. Two models
@@ -177,6 +178,7 @@ export function stepsFromEcmwf(kind, samples, runTime) {
       windMph: wind.windMph,
       gustMph: sample.gust == null || !Number.isFinite(sample.gust) ? null : sample.gust * MPS_TO_MPH,
       windDir: wind.windDir,
+      cloudCoverPct: ecmwfCloudPercent(kind, sample.tcc),
     }
   })
   return { steps, usedSf, usedTemp }
@@ -347,6 +349,7 @@ async function fetchEcmwfOpenNow(modelId, stations, options = {}) {
         gust: values['10fg'] ? values['10fg'][index] : null,
         tp: values.tp[index],
         sf: values.sf[index],
+        tcc: values.tcc ? values.tcc[index] : null,
       })
     })
     const count = samples[0].length
@@ -388,6 +391,11 @@ function ecmwfPayload(kind, list, samples, cycle, { partial }) {
     sourceLabel: ECMWF_SOURCE_LABEL,
     snowNote: ecmwfSnowNote(usedSf, usedTemp),
     source: `ECMWF Open Data ${stream} GRIB2 from data.ecmwf.int, then AWS ecmwf-forecasts, then Google Cloud ecmwf-open-data`,
+    ...cloudFields(
+      byId,
+      ECMWF_SOURCE_LABEL,
+      kind === 'aifs' ? 'Cloud cover is ECMWF AIFS total cloud cover.' : 'Cloud cover is ECMWF IFS total cloud cover.',
+    ),
   }
 }
 

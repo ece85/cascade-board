@@ -39,6 +39,17 @@ test('GFS 0.25° GRIB parses the regional grid and Hood surface fields', () => {
   assert.ok(Math.abs(sample.freezeM - 2550.9) < 1, `freeze ${sample.freezeM}`)
   const accumulated = messages.filter((message) => message.product.category === 1 && message.product.parameter === 8)
   assert.ok(accumulated.every((message) => message.product.rangeHours === 6))
+  assert.equal(sample.cloudCoverPct, null)
+})
+
+test('sampleHour uses instantaneous GFS total cloud cover and ignores the period average', () => {
+  const messages = [
+    { product: { category: 6, parameter: 1, levelType: 10, rangeHours: 3, template: 8 }, values: [100] },
+    { product: { category: 6, parameter: 1, levelType: 10, rangeHours: null, template: 0 }, values: [67.1] },
+  ]
+  assert.equal(sampleHour(messages, 0).cloudCoverPct, 67)
+  const steps = stepsFromSamples([{ hour: 3, cloudCoverPct: 67, tempK: 270, precipCumMm: 0 }], Date.parse('2026-12-09T18:00:00Z'))
+  assert.equal(steps[0].cloudCoverPct, 67)
 })
 
 test('forecast hours cover 48 hourly steps and then 3-hourly through day 14', () => {

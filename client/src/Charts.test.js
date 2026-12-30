@@ -99,6 +99,7 @@ describe('new snow chart', () => {
     expect(path.getAttribute('d')).toMatch(/^M/)
     expect(document.querySelectorAll('linearGradient stop').length).toBeGreaterThan(1)
     expect(document.querySelector('rect')).toBeNull()
+    expect(document.querySelector('[data-cloud="true"]')).toBeNull()
     expect(screen.queryByText('New snow')).toBeNull()
     expect(screen.queryByText('Accumulated')).toBeNull()
     expect(document.querySelector('.tick-overlay')).toBeNull()
@@ -117,6 +118,63 @@ describe('new snow chart', () => {
     expect(screen.getAllByText('Forecast accumulated').length).toBeGreaterThan(0)
     fireEvent.click(toggle)
     expect(document.querySelector('path[data-series="precipSnowCumIn"]')).toBeTruthy()
+  })
+
+  it('keeps the accumulated snow axes unchanged when cloud cover is drawn', () => {
+    class Observer {
+      observe() {}
+      disconnect() {}
+    }
+    globalThis.ResizeObserver = Observer
+    const chart = snowChartFor({ source: 'nwac', points: [{ precipSnowIn: 0 }] })
+    const t0 = Date.parse('2026-12-10T20:00:00Z')
+    const hour = 60 * 60 * 1000
+    const base = [
+      { t: t0, precipSnowCumIn: 0, forecastAccumIn: null },
+      { t: t0 + hour, precipSnowCumIn: 1.1, forecastAccumIn: null },
+      { t: t0 + 2 * hour, precipSnowCumIn: 1.1, forecastAccumIn: 1.1, forecastAddIn: 0 },
+      { t: t0 + 4 * hour, forecast: true, forecastAccumIn: 13.1, forecastAddIn: 12 },
+    ]
+    const cloudy = base.map((point, index) => (index < 2 ? point : { ...point, cloudCoverPct: index === 2 ? 40 : 100 }))
+    const props = {
+      now: t0 + 2 * hour,
+      kind: chart.kind,
+      yLabel: chart.yLabel,
+      min: chart.min,
+      series: chart.series,
+      lines: chart.lines,
+      overlay: chart.overlay,
+      range: '24h',
+    }
+    const snapshot = () => {
+      const svg = document.querySelector('svg')
+      return {
+        height: svg.getAttribute('height'),
+        viewBox: svg.getAttribute('viewBox'),
+        ticks: [...svg.querySelectorAll('text.tick')]
+          .filter((node) => !node.classList.contains('tick-x') && !node.classList.contains('now-label'))
+          .map((node) => [node.textContent, node.getAttribute('x'), node.getAttribute('y')]),
+        gridY: [...svg.querySelectorAll('line.grid-y')].map((node) => [node.getAttribute('x1'), node.getAttribute('x2'), node.getAttribute('y1')]),
+        xLabels: [...svg.querySelectorAll('[data-xlabel="true"]')].map((node) => [node.textContent, node.getAttribute('x'), node.getAttribute('y')]),
+        xTicks: [...svg.querySelectorAll('line.axis-tick')].map((node) => [node.getAttribute('x1'), node.getAttribute('y1'), node.getAttribute('y2')]),
+        overlayTicks: svg.querySelectorAll('.tick-overlay').length,
+      }
+    }
+    render(createElement(TimeChart, { ...props, points: base }))
+    const before = snapshot()
+    cleanup()
+    render(createElement(TimeChart, { ...props, points: cloudy, cloudCover: true, cloudReady: true, cloudSource: 'NOAA NOMADS' }))
+    expect(snapshot()).toEqual(before)
+    expect(document.querySelector('.tick-overlay')).toBeNull()
+    expect(screen.queryByText('100')).toBeNull()
+    const bands = [...document.querySelectorAll('[data-cloud="true"]')]
+    expect(bands.length).toBe(2)
+    expect(Number(bands[1].getAttribute('height'))).toBeGreaterThan(Number(bands[0].getAttribute('height')))
+    expect(Number(bands[1].getAttribute('height'))).toBeLessThanOrEqual(7)
+    expect(screen.getByText('Cloud cover')).toBeTruthy()
+    expect(screen.getByText('NOAA NOMADS')).toBeTruthy()
+    expect(chartTipText(cloudy[3], chart.series, [...chart.lines, chart.overlay], '24h', true)).toMatch(/Cloud cover 100%/)
+    expect(chartTipText(cloudy[0], chart.series, [...chart.lines, chart.overlay], '24h', true)).not.toMatch(/Cloud cover/)
   })
 
   it('colors a flat cumulative line by temperature, including hours above freezing', () => {

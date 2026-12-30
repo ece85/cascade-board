@@ -50,12 +50,17 @@ function tipValue(point, item, markForecast) {
   return text
 }
 
-export function chartTipText(point, series, overlay, tickRange) {
+export const CLOUD_BAND_PX = 7
+
+export function chartTipText(point, series, overlay, tickRange, cloudCover = false) {
   if (!point) return null
   const bits = [
     ...(series || []).map((item) => tipValue(point, item, true)),
     ...overlayList(overlay).map((item) => tipValue(point, item, false)),
   ].filter(Boolean)
+  if (cloudCover && point.cloudCoverPct != null && Number.isFinite(point.cloudCoverPct)) {
+    bits.push(`Cloud cover ${Math.round(point.cloudCoverPct)}%`)
+  }
   if (!bits.length) return null
   return `${fmtTick(point.t, tickRange)} · ${bits.join(' · ')}`
 }
@@ -92,6 +97,10 @@ export function TimeChart({
   onDomainChange,
   lat,
   lon,
+  cloudCover = false,
+  cloudSource = null,
+  cloudNote = null,
+  cloudReady = false,
 }) {
   const ref = useRef(null)
   const svgRef = useRef(null)
@@ -240,6 +249,26 @@ export function TimeChart({
     })
   const hasForecast = points.some((point) => point.forecast)
   const showForecastSwatch = hasForecast && (kind === 'bar' || series.length > 0)
+  const hasCloud = cloudCover && points.some((point) => point.cloudCoverPct != null && Number.isFinite(point.cloudCoverPct))
+  const cloudBands = []
+  if (cloudCover) {
+    for (let index = 0; index < points.length; index += 1) {
+      const point = points[index]
+      const pct = point.cloudCoverPct
+      if (pct == null || !Number.isFinite(pct)) continue
+      if (point.t < t0 || point.t > t1) continue
+      const prev = points[index - 1]?.t ?? point.t - step
+      const next = points[index + 1]?.t ?? point.t + step
+      const x0 = x((prev + point.t) / 2)
+      const x1 = x((point.t + next) / 2)
+      cloudBands.push({
+        t: point.t,
+        x: x0,
+        width: Math.max(0.6, x1 - x0),
+        height: Math.max(0, Math.min(1, pct / 100)) * CLOUD_BAND_PX,
+      })
+    }
+  }
   const spanHours = (t1 - t0) / 3600000
   const tickRange = range || (spanHours > 72 ? '7d' : spanHours > 30 ? '3d' : '24h')
 
@@ -254,7 +283,7 @@ export function TimeChart({
       setTip(null)
       return
     }
-    setTip(chartTipText(point, [...series, ...activeLeft.filter((item) => item.key !== overlay?.key)], overlayLeft || overlayOn ? [...(overlayLeft ? [overlay] : []), ...activeRight] : null, tickRange))
+    setTip(chartTipText(point, [...series, ...activeLeft.filter((item) => item.key !== overlay?.key)], overlayLeft || overlayOn ? [...(overlayLeft ? [overlay] : []), ...activeRight] : null, tickRange, cloudCover))
   }
 
   function toggleLine(key) {
@@ -493,6 +522,17 @@ export function TimeChart({
               />
             )
           })}
+        {cloudBands.map((band) => (
+          <rect
+            key={`cloud-${band.t}`}
+            className="cloud-cover"
+            data-cloud="true"
+            x={band.x}
+            y={pad.t}
+            width={band.width}
+            height={band.height}
+          />
+        ))}
         {kind === 'line' &&
           series.map((item) => (
             <g key={item.key}>
@@ -667,6 +707,15 @@ export function TimeChart({
                 </span>
               </span>
             ))}
+        {cloudCover && (hasCloud || cloudReady) && (
+          <span className="legend-static" title={cloudNote || cloudSource || undefined}>
+            <i className="cloud-swatch" />
+            <span className="legend-copy">
+              <span>{hasCloud ? 'Cloud cover' : 'Cloud cover unavailable'}</span>
+              {hasCloud && cloudSource ? <span className="temp-scale-note">{cloudSource}</span> : null}
+            </span>
+          </span>
+        )}
         {(lines || []).map((item) => (
           <button
             key={item.key}

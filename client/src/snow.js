@@ -69,6 +69,19 @@ export function forecastTempAt(steps, t) {
   return step?.tempF ?? null
 }
 
+export function forecastCloudAt(steps, t) {
+  let covering = null
+  let next = null
+  for (const step of steps || []) {
+    if (step?.t == null || !(step.stepMs > 0)) continue
+    const start = step.t - step.stepMs
+    if (t > start && t <= step.t) covering = step
+    if (step.t > t && (next == null || step.t < next.t)) next = step
+  }
+  const step = covering || next
+  return step?.cloudCoverPct ?? null
+}
+
 // Last observed point of the primary accumulated snow curve. The upper-sensor
 // dashed total is not the anchor. Missing telemetry, or a curve that never
 // appears, leaves the forecast line starting at 0.
@@ -113,6 +126,7 @@ export function applyForecastAccum(points, steps, now) {
       forecastAccumIn: anchor.y + add,
       forecast: t > now,
       tempF: forecastTempAt(steps, t),
+      cloudCoverPct: forecastCloudAt(steps, t),
     })
   }
   merged.sort((a, b) => a.t - b.t)
