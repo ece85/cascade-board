@@ -1,0 +1,243 @@
+{
+  "name": "Snoqualmie",
+  "updated": "2026-12-30T17:44:18Z",
+  "liftsUpdated": "2026-12-30T17:44:18Z",
+  "facilities": {
+    "areas": {
+      "area": [
+        {
+          "name": "Alpental",
+          "lifts": {
+            "lift": [
+              {
+                "name": "Alpental Magic",
+                "status": "Closed",
+                "openTime": null,
+                "closeTime": null,
+                "comment": null
+              },
+              {
+                "name": "Armstrong Express",
+                "status": "Open",
+                "openTime": "09:00",
+                "closeTime": "16:00",
+                "comment": null
+              },
+              {
+                "name": "Edelweiss Chair",
+                "status": "Open",
+                "openTime": "09:00",
+                "closeTime": "15:00",
+                "comment": null
+              },
+              {
+                "name": "Internationale Chair",
+                "status": "Closed",
+                "openTime": null,
+                "closeTime": null,
+                "comment": null
+              },
+              {
+                "name": "Sessel Chair",
+                "status": "Open",
+                "openTime": "09:00",
+                "closeTime": "16:00",
+                "comment": null
+              },
+              {
+                "name": "St. Bernard Chair",
+                "status": "Open",
+                "openTime": "09:00",
+                "closeTime": "16:00",
+                "comment": null
+              }
+            ]
+          },
+          "gates": {
+            "gate": [
+              {
+                "name": "Brownie Bowl Gate",
+                "status": "Closed"
+              },
+              {
+                "name": "DGL Gate",
+                "status": "Closed"
+              },
+              {
+                "name": "Elevator Gate",
+                "status": "Closed"
+              },
+              {
+                "name": "Nash Gate",
+                "status": "Closed"
+              }
+            ]
+          }
+        },
+        {
+          "name": "Summit West",
+          "lifts": {
+            "lift": [
+              {
+                "name": "Dodge Ridge Chair",
+                "status": "Closed",
+                "openTime": null,
+                "closeTime": null,
+                "comment": null
+              },
+              {
+                "name": "Julie's Chair",
+                "status": "Closed",
+                "openTime": null,
+                "closeTime": null,
+                "comment": null
+              },
+              {
+                "name": "Little Thunder Chair",
+                "status": "Open",
+                "openTime": "09:00",
+                "closeTime": "21:00",
+                "comment": null
+              },
+              {
+                "name": "Pacific Crest Chair",
+                "status": "Open",
+                "openTime": "09:00",
+                "closeTime": "21:00",
+                "comment": null
+              },
+              {
+                "name": "West Lower Carpet",
+                "status": "Closed",
+                "openTime": null,
+                "closeTime": null,
+                "comment": null
+              },
+              {
+                "name": "West Middle Carpet",
+                "status": "Open",
+                "openTime": "09:00",
+                "closeTime": "21:00",
+                "comment": null
+              },
+              {
+                "name": "West Upper Carpet",
+                "status": "Open",
+                "openTime": "09:00",
+                "closeTime": "21:00",
+                "comment": null
+              },
+              {
+                "name": "Wildside Chair",
+                "status": "Open",
+                "openTime": "09:00",
+                "closeTime": "21:00",
+                "comment": null
+              }
+            ]
+          },
+          "gates": {
+            "gate": []
+          }
+        },
+        {
+          "name": "Summit Central",
+          "lifts": {
+            "lift": [
+              {
+                "name": "Central Express",
+                "status": "Open",
+                "openTime": "09:00",
+                "closeTime": "21:00",
+                "comment": null
+              },
+              {
+                "name": "Central Carpet",
+                "status": "Open",
+                "openTime": "09:00",
+                "closeTime": "21:00",
+                "comment": null
+              },
+              {
+                "name": "Easy Street Chair",
+                "status": "Closed",
+                "openTime": null,
+                "closeTime": null,
+                "comment": null
+              },
+              {
+                "name": "Gallery Chair",
+                "status": "Closed",
+                "openTime": null,
+                "closeTime": null,
+                "comment": null
+              },
+              {
+                "name": "Holiday Chair",
+                "status": "Open",
+                "openTime": "09:00",
+                "closeTime": "21:00",
+                "comment": null
+              },
+              {
+                "name": "Reggie's Chair",
+                "status": "Closed",
+                "openTime": null,
+                "closeTime": null,
+                "comment": null
+              },
+              {
+                "name": "Silver Fir Express",
+                "status": "Open",
+                "openTime": "09:00",
+                "closeTime": "17:00",
+                "comment": null
+              },
+              {
+                "name": "Triple 60 Chair",
+                "status": "Open",
+                "openTime": "09:00",
+                "closeTime": "16:00",
+                "comment": "DAY OPERATIONS ONLY DUE TO ELECTRICAL ISSUE"
+              }
+            ]
+          },
+          "gates": {
+            "gate": []
+          }
+        },
+        {
+          "name": "Summit East",
+          "lifts": {
+            "lift": [
+              {
+                "name": "East Peak Chair",
+                "status": "Closed",
+                "openTime": null,
+                "closeTime": null,
+                "comment": null
+              },
+              {
+                "name": "Hidden Valley Chair",
+                "status": "Closed",
+                "openTime": null,
+                "closeTime": null,
+                "comment": null
+              },
+              {
+                "name": "Rampart Chair",
+                "status": "Closed",
+                "openTime": null,
+                "closeTime": null,
+                "comment": null
+              }
+            ]
+          },
+          "gates": {
+            "gate": []
+          }
+        }
+      ]
+    }
+  }
+}

@@ -292,6 +292,49 @@ aside {
 .radar-fold-toggle h2 { margin: 0; font-size: 18px; }
 .radar-panel.is-collapsed { padding-top: 6px; padding-bottom: 6px; }
 .radar-panel.is-collapsed .radar-fold-toggle { margin: 0; }
+.lift-panel {
+  margin: 0 0 14px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--bg-2);
+}
+.lift-fold-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  padding: 4px 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+}
+.lift-fold-toggle h2 { margin: 0; font-size: 18px; }
+.lift-panel.is-collapsed { padding-top: 6px; padding-bottom: 6px; }
+.lift-head { margin-bottom: 8px; }
+.lift-meta, .lift-detail, .lift-name small {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.lift-group { margin-top: 10px; }
+.lift-group h3 { margin: 0 0 6px; font-size: 14px; }
+.lift-group ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.lift-group li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 10px;
+  padding: 6px 0;
+  border-top: 1px solid var(--line);
+}
+.lift-name { display: grid; }
+.lift-status { font-weight: 600; }
+.lift-status.is-open { color: var(--accent); }
+.lift-status.is-closed { color: var(--danger); }
+.lift-status.is-other { color: var(--warn); }
+.lift-detail { grid-column: 1 / -1; }
+.lift-panel.is-compact { padding: 10px; }
 .radar-time, .radar-fill-time, .radar-reach, .radar-foot p, .radar-attr, .radar-legend span {
   margin: 4px 0 0;
   color: var(--muted);

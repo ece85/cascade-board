@@ -6,6 +6,10 @@ vi.mock('./RadarMap', () => ({
   default: () => <section data-testid="radar-map">Radar</section>,
 }))
 
+vi.mock('./LiftStatus', () => ({
+  default: () => <section data-testid="lift-status">Lifts and gates</section>,
+}))
+
 function jsonResponse(body) {
   return { ok: true, json: async () => body }
 }

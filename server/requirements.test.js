@@ -34,6 +34,8 @@ test('plots radar metadata is served from /api/radar', () => {
   assert.match(source, /radarLapse/)
   assert.match(source, /app\.get\('\/api\/storm-motion'/)
   assert.match(source, /loadStormMotion/)
+  assert.match(source, /app\.get\('\/api\/lifts'/)
+  assert.match(source, /loadLifts/)
 })
 
 test('plot refresh is scoped to the requested stations and rejects an empty list', () => {

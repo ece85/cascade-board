@@ -1,0 +1,436 @@
+{
+  "data": [
+    {
+      "name": "Lifts",
+      "timeZone": "America/Los_Angeles",
+      "lifts": [
+        {
+          "name": "Hood River Express",
+          "openingStatus": "OPEN",
+          "lastModified": "2026-12-30T08:35:00.000-08:00",
+          "messagePoi": {
+            "data": [
+              {
+                "language": "en_US",
+                "data": "Scheduled 8:30 AM-4:00 PM"
+              }
+            ]
+          }
+        },
+        {
+          "name": "Mt. Hood Express",
+          "openingStatus": "OPEN",
+          "lastModified": "2026-12-30T08:59:00.000-08:00",
+          "messagePoi": {
+            "data": [
+              {
+                "language": "en_US",
+                "data": "Scheduled 9AM-9PM"
+              }
+            ]
+          }
+        },
+        {
+          "name": "Shooting Star Express",
+          "openingStatus": "OPEN",
+          "lastModified": "2026-12-30T09:00:00.000-08:00",
+          "messagePoi": {
+            "data": [
+              {
+                "language": "en_US",
+                "data": "Scheduled 9AM-4PM"
+              }
+            ]
+          }
+        },
+        {
+          "name": "Stadium Express",
+          "openingStatus": "OPEN",
+          "lastModified": "2026-12-30T09:31:00.000-08:00",
+          "messagePoi": {
+            "data": [
+              {
+                "language": "en_US",
+                "data": "Scheduled 8:30AM-4PM Race only"
+              }
+            ]
+          }
+        },
+        {
+          "name": "Buttercup",
+          "openingStatus": "OPEN",
+          "lastModified": "2026-12-30T09:01:00.000-08:00",
+          "messagePoi": {
+            "data": [
+              {
+                "language": "en_US",
+                "data": "Scheduled 9AM-9PM"
+              }
+            ]
+          }
+        },
+        {
+          "name": "Easy Rider",
+          "openingStatus": "OPEN",
+          "lastModified": "2026-12-30T09:01:00.000-08:00",
+          "messagePoi": {
+            "data": [
+              {
+                "language": "en_US",
+                "data": "Scheduled 9AM-9PM"
+              }
+            ]
+          }
+        },
+        {
+          "name": "Heather",
+          "openingStatus": "OPEN",
+          "lastModified": "2026-12-30T09:21:00.000-08:00",
+          "messagePoi": {
+            "data": [
+              {
+                "language": "en_US",
+                "data": "Scheduled 9AM-3PM"
+              }
+            ]
+          }
+        },
+        {
+          "name": "Ballroom Carpet ",
+          "openingStatus": "OPEN",
+          "lastModified": "2026-12-30T09:01:00.000-08:00",
+          "messagePoi": {
+            "data": [
+              {
+                "language": "en_US",
+                "data": "Scheduled 9AM-9PM"
+              }
+            ]
+          }
+        },
+        {
+          "name": "Vista Express",
+          "openingStatus": "FORECAST",
+          "lastModified": "2026-12-29T18:21:00.000-08:00",
+          "messagePoi": {
+            "data": [
+              {
+                "language": "en_US",
+                "data": "Unlikely, less than 50%"
+              }
+            ]
+          }
+        },
+        {
+          "name": "Daisy",
+          "openingStatus": "FORECAST",
+          "lastModified": "2026-12-29T18:15:00.000-08:00",
+          "messagePoi": {
+            "data": [
+              {
+                "language": "en_US",
+                "data": "Scheduled 9:00 AM-9:00PM As needed"
+              }
+            ]
+          }
+        },
+        {
+          "name": "Cascade Express",
+          "openingStatus": "CLOSED",
+          "lastModified": "2026-12-29T18:19:00.000-08:00",
+          "messagePoi": {
+            "data": [
+              {
+                "language": "en_US",
+                "data": "Highly Unlikely, less than 10%"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Private Reserve",
+      "timeZone": "America/Los_Angeles",
+      "trails": [
+        {
+          "name": "Elk/Endor ",
+          "openingStatus": "OUT_OF_PERIOD",
+          "lastModified": "2026-12-27T05:47:00.000-08:00",
+          "messagePoi": {
+            "data": [
+              {
+                "language": "en_US",
+                "data": "Have Avy Gear and a Buddy. Practice deep snow safety."
+              }
+            ]
+          }
+        },
+        {
+          "name": "Elk/Yoda",
+          "openingStatus": "OUT_OF_PERIOD",
+          "lastModified": "2026-12-27T05:47:00.000-08:00",
+          "messagePoi": {
+            "data": [
+              {
+                "language": "en_US",
+                "data": "Have Avy Gear and a Buddy. Practice deep snow safety."
+              }
+            ]
+          }
+        },
+        {
+          "name": "Endor",
+          "openingStatus": "OUT_OF_PERIOD",
+          "lastModified": "2026-12-27T05:48:00.000-08:00",
+          "messagePoi": {
+            "data": [
+              {
+                "language": "en_US",
+                "data": "Have Avy Gear and a Buddy. Practice deep snow safety."
+              }
+            ]
+          }
+        },
+        {
+          "name": "God's Wall",
+          "openingStatus": "OUT_OF_PERIOD",
+          "lastModified": "2026-12-27T05:48:00.000-08:00",
+          "messagePoi": {
+            "data": [
+              {
+                "language": "en_US",
+                "data": "Have Avy Gear and a Buddy. Practice deep snow safety."
+              }
+            ]
+          }
+        },
+        {
+          "name": "S&R Cliffs ",
+          "openingStatus": "OUT_OF_PERIOD",
+          "lastModified": "2026-12-27T05:48:00.000-08:00",
+          "messagePoi": {
+            "data": [
+              {
+                "language": "en_US",
+                "data": "Have Avy Gear and a Buddy. Practice deep snow safety."
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Heather Canyon Gates",
+      "timeZone": "America/Los_Angeles",
+      "trails": [
+        {
+          "name": "1/2 Moon Bowl",
+          "openingStatus": "OPEN",
+          "lastModified": "2026-12-30T09:43:00.000-08:00",
+          "messagePoi": {
+            "data": [
+              {
+                "language": "en_US",
+                "data": "Double Black Diamond Terrain. Unmarked obstacles. Ride with care. Practice deep snow safety. "
+              }
+            ]
+          }
+        },
+        {
+          "name": "Absolute Magnitude",
+          "openingStatus": "OPEN",
+          "lastModified": "2026-12-30T09:45:00.000-08:00",
+          "messagePoi": {
+            "data": [
+              {
+                "language": "en_US",
+                "data": "Double Black Diamond Terrain. Unmarked obstacles. Ride with care. Practice deep snow safety. \n "
+              }
+            ]
+          }
+        },
+        {
+          "name": "Heather Lift Line",
+          "openingStatus": "OPEN",
+          "lastModified": "2026-12-30T09:30:00.000-08:00",
+          "messagePoi": {
+            "data": [
+              {
+                "language": "en_US",
+                "data": "Double Black Diamond Terrain. Unmarked obstacles. Ride with care. Practice deep snow safety. "
+              }
+            ]
+          }
+        },
+        {
+          "name": "Jack's Woods",
+          "openingStatus": "OPEN",
+          "lastModified": "2026-12-30T09:34:00.000-08:00",
+          "messagePoi": {
+            "data": [
+              {
+                "language": "en_US",
+                "data": "Double Black Diamond Terrain. Unmarked obstacles. Ride with care. Practice deep snow safety. \n"
+              }
+            ]
+          }
+        },
+        {
+          "name": "Moon Bowl",
+          "openingStatus": "OPEN",
+          "lastModified": "2026-12-30T09:43:00.000-08:00",
+          "messagePoi": {
+            "data": [
+              {
+                "language": "en_US",
+                "data": "Double Black Diamond Terrain. Unmarked obstacles. Ride with care. Practice deep snow safety. "
+              }
+            ]
+          }
+        },
+        {
+          "name": "Pluto",
+          "openingStatus": "OPEN",
+          "lastModified": "2026-12-30T09:49:00.000-08:00",
+          "messagePoi": {
+            "data": [
+              {
+                "language": "en_US",
+                "data": "Double Black Diamond Terrain. Unmarked obstacles. Ride with care. Practice deep snow safety. "
+              }
+            ]
+          }
+        },
+        {
+          "name": "Twilight Bowl",
+          "openingStatus": "OPEN",
+          "lastModified": "2026-12-30T09:32:00.000-08:00",
+          "messagePoi": {
+            "data": [
+              {
+                "language": "en_US",
+                "data": "Double Black Diamond Terrain. Unmarked obstacles. Ride with care. Practice deep snow safety. "
+              }
+            ]
+          }
+        },
+        {
+          "name": "Gold Bowl",
+          "openingStatus": "CLOSED",
+          "lastModified": "2026-12-27T05:50:00.000-08:00",
+          "messagePoi": {
+            "data": [
+              {
+                "language": "en_US",
+                "data": "Double Black Diamond Terrain. Unmarked obstacles. Ride with care. Practice deep snow safety. "
+              }
+            ]
+          }
+        },
+        {
+          "name": "Silver Bowl",
+          "openingStatus": "CLOSED",
+          "lastModified": "2026-12-27T05:51:00.000-08:00",
+          "messagePoi": {
+            "data": [
+              {
+                "language": "en_US",
+                "data": "Double Black Diamond Terrain. Unmarked obstacles. Ride with care. Practice deep snow safety. "
+              }
+            ]
+          }
+        },
+        {
+          "name": "A-Zone",
+          "openingStatus": "CLOSED",
+          "lastModified": "2026-12-27T05:51:00.000-08:00",
+          "messagePoi": {
+            "data": [
+              {
+                "language": "en_US",
+                "data": "Double Black Diamond Terrain. Unmarked obstacles. Ride with care. Practice deep snow safety. "
+              }
+            ]
+          }
+        },
+        {
+          "name": "Timberline Trail Gate",
+          "openingStatus": "CLOSED",
+          "lastModified": "2026-12-30T09:45:00.000-08:00",
+          "messagePoi": {
+            "data": [
+              {
+                "language": "en_US",
+                "data": "Double Black Diamond Terrain. Unmarked obstacles. Ride with care. Practice deep snow safety. "
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Super Bowl",
+      "timeZone": "America/Los_Angeles",
+      "trails": [
+        {
+          "name": "Super Bowl",
+          "openingStatus": "CLOSED",
+          "lastModified": "2026-04-11T21:12:00.000-07:00",
+          "messagePoi": {
+            "data": [
+              {
+                "language": "en_US",
+                "data": ""
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "counters": [
+    {
+      "name": "Lifts",
+      "open": 8,
+      "pending": 2,
+      "closed": 1
+    },
+    {
+      "name": "Nordic Center",
+      "open": 15,
+      "pending": 0,
+      "closed": 0
+    },
+    {
+      "name": "Parking Lots",
+      "open": 2,
+      "pending": 1,
+      "closed": 2
+    },
+    {
+      "name": "Private Reserve",
+      "open": 0,
+      "pending": 0,
+      "closed": 5
+    },
+    {
+      "name": "Heather Canyon Gates",
+      "open": 7,
+      "pending": 0,
+      "closed": 4
+    },
+    {
+      "name": "Super Bowl",
+      "open": 0,
+      "pending": 0,
+      "closed": 1
+    },
+    {
+      "name": "Access Gates",
+      "open": 7,
+      "pending": 0,
+      "closed": 10
+    }
+  ]
+}

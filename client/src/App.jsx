@@ -399,6 +399,8 @@ export default function App() {
             onOpen={(open) => patch({ open })}
             radarCollapsed={state.radarCollapsed || []}
             onRadarCollapsed={(radarCollapsed) => patch({ radarCollapsed })}
+            liftsCollapsed={state.liftsCollapsed || []}
+            onLiftsCollapsed={(liftsCollapsed) => patch({ liftsCollapsed })}
             limitMsg={limitMsg}
             compact={compact}
             active={state.view === 'plots'}

@@ -4,6 +4,16 @@ import { useState } from 'react'
 import PlotsView from './PlotsView'
 import { skiOutlook } from './outlook'
 
+vi.mock('./LiftStatus', () => ({
+  default: ({ station, collapsed, onToggleCollapsed }) => (
+    <section data-testid="lift-status" data-station={station?.id || ''} data-collapsed={collapsed ? 'true' : 'false'}>
+      <button type="button" onClick={onToggleCollapsed}>
+        {collapsed ? 'Expand lifts and gates' : 'Collapse lifts and gates'}
+      </button>
+    </section>
+  ),
+}))
+
 vi.mock('./RadarMap', () => ({
   default: ({ station, collapsed, onToggleCollapsed }) => (
     <section data-testid="radar-map" data-station={station?.id || ''} data-collapsed={collapsed ? 'true' : 'false'}>
@@ -70,9 +80,10 @@ const AVALANCHE = {
   ],
 }
 
-function Harness({ initial = [], radarInitial = [] }) {
+function Harness({ initial = [], radarInitial = [], liftsInitial = [] }) {
   const [open, setOpen] = useState(initial)
   const [radarCollapsed, setRadarCollapsed] = useState(radarInitial)
+  const [liftsCollapsed, setLiftsCollapsed] = useState(liftsInitial)
   return (
     <PlotsView
       stations={[HOOD, SOUTH]}
@@ -88,6 +99,8 @@ function Harness({ initial = [], radarInitial = [] }) {
       open={open}
       radarCollapsed={radarCollapsed}
       onRadarCollapsed={setRadarCollapsed}
+      liftsCollapsed={liftsCollapsed}
+      onLiftsCollapsed={setLiftsCollapsed}
       metrics={[]}
       range="7d"
       onToggle={() => {}}
@@ -126,6 +139,28 @@ describe('collapsible plot panels', () => {
       'nwac:42',
       'snotel:999:OR:SNTL',
     ])
+  })
+
+  it('puts the lift section after radar on a mapped station and remembers its collapse', () => {
+    const meadows = { ...HOOD, id: 'nwac:43', name: 'Mt. Hood Meadows Base' }
+    render(
+      <PlotsView
+        stations={[meadows]}
+        selected={[meadows.id]}
+        seriesById={{ [meadows.id]: { ...meadows, hours: 168, points: [], notes: [] } }}
+        avalanche={AVALANCHE}
+        open={[meadows.id]}
+        metrics={[]}
+        range="7d"
+        onToggle={() => {}}
+        onMetrics={() => {}}
+        compact
+      />,
+    )
+    const radar = screen.getByTestId('radar-map')
+    const lifts = screen.getByTestId('lift-status')
+    expect(lifts.getAttribute('data-station')).toBe('nwac:43')
+    expect(radar.compareDocumentPosition(lifts) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
   it('collapses one station radar without collapsing the other station map', () => {

@@ -10,6 +10,7 @@ import { bustForecast, forecastHealth, forecastPayload, prioritizeForecast, requ
 import { getNwacStations } from './nwac.js'
 import { loadRadar } from './radar.js'
 import { radarLapse } from './radar-lapse.js'
+import { loadLifts } from './lifts.js'
 import { loadStormMotion, parsePoints } from './storm-motion.js'
 import { refreshPlotted } from './refresh.js'
 import { loadSeries } from './series.js'
@@ -193,6 +194,23 @@ app.get('/api/radar', async (_req, res) => {
 
 app.get('/api/radar-lapse', (_req, res) => {
   res.json(radarLapse())
+})
+
+app.get('/api/lifts', async (req, res) => {
+  try {
+    const ids = String(req.query.ids || '')
+      .split(',')
+      .map((id) => id.trim())
+      .filter(Boolean)
+    if (!ids.length) {
+      res.status(400).json({ error: 'Station ids are required', status: 'error' })
+      return
+    }
+    const payload = await budget(loadLifts(ids), 45000)
+    res.json(payload)
+  } catch (error) {
+    res.status(502).json({ error: cleanErrorMessage(error), status: 'error' })
+  }
 })
 
 app.get('/api/storm-motion', async (req, res) => {

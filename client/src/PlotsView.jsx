@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import AvalancheSection, { PlotSummary } from './Avalanche'
 import { TimeChart } from './Charts'
+import LiftStatus from './LiftStatus'
 import RadarMap from './RadarMap'
 import { METRICS, RANGES, chartDomain, clipPlot, fmtNum, fmtWhen, matchesQuery, withForecast } from './format'
 import { DEFAULT_MOTION, motionFromForecast, reachForStation } from './radar'
@@ -106,6 +107,8 @@ function StationPlot({
   radarActive,
   radarCollapsed,
   onToggleRadar,
+  liftsCollapsed,
+  onToggleLifts,
 }) {
   const id = row?.id || station?.id
   const name = row?.name || station?.name || 'Loading station…'
@@ -188,6 +191,12 @@ function StationPlot({
             active={radarActive}
             collapsed={Boolean(radarCollapsed)}
             onToggleCollapsed={() => onToggleRadar?.(id)}
+          />
+          <LiftStatus
+            station={place}
+            compact={compact}
+            collapsed={Boolean(liftsCollapsed)}
+            onToggleCollapsed={() => onToggleLifts?.(id)}
           />
           {!ready && <p className="chart-empty">Fetching live observations.</p>}
           {ready && row.error && <p className="warn">{row.error}</p>}
@@ -354,6 +363,8 @@ export default function PlotsView({
   active = true,
   radarCollapsed = [],
   onRadarCollapsed,
+  liftsCollapsed = [],
+  onLiftsCollapsed,
 }) {
   const [query, setQuery] = useState('')
   const [motionById, setMotionById] = useState({})
@@ -479,6 +490,15 @@ export default function PlotsView({
                 radarCollapsed.includes(stationId)
                   ? radarCollapsed.filter((item) => item !== stationId)
                   : [...radarCollapsed, stationId],
+              )
+            }}
+            liftsCollapsed={liftsCollapsed.includes(id)}
+            onToggleLifts={(stationId) => {
+              if (!onLiftsCollapsed) return
+              onLiftsCollapsed(
+                liftsCollapsed.includes(stationId)
+                  ? liftsCollapsed.filter((item) => item !== stationId)
+                  : [...liftsCollapsed, stationId],
               )
             }}
           />

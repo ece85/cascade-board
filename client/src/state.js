@@ -14,6 +14,7 @@ export const DEFAULT_STATE = {
   model: 'gfs_pgrb2_0p25',
   open: [],
   radarCollapsed: [],
+  liftsCollapsed: [],
 }
 
 const VIEWS = new Set(['map', 'plots'])
@@ -55,6 +56,15 @@ function savedRadarCollapsed() {
   }
 }
 
+function savedLiftsCollapsed() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null')
+    return cleanRadarCollapsed(saved?.liftsCollapsed)
+  } catch {
+    return []
+  }
+}
+
 function decode(params) {
   return {
     view: VIEWS.has(params.get('view')) ? params.get('view') : DEFAULT_STATE.view,
@@ -72,7 +82,7 @@ function decode(params) {
 export function loadState() {
   const params = new URLSearchParams(window.location.search)
   if (['view', 'src', 'r', 'm', 's', 'stat', 'b', 'open', 'model'].some((key) => params.has(key))) {
-    return { ...decode(params), radarCollapsed: savedRadarCollapsed() }
+    return { ...decode(params), radarCollapsed: savedRadarCollapsed(), liftsCollapsed: savedLiftsCollapsed() }
   }
   try {
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null')
@@ -90,6 +100,7 @@ export function loadState() {
         selected: cleanSelected(saved.selected || DEFAULT_STATE.selected),
         open: cleanOpen(saved.open),
         radarCollapsed: cleanRadarCollapsed(saved.radarCollapsed),
+        liftsCollapsed: cleanRadarCollapsed(saved.liftsCollapsed),
       }
     }
   } catch {
