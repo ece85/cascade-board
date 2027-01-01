@@ -37,14 +37,18 @@ describe('ski resort map logos', () => {
     expect(resortLogoFor('nwac:35')).toBe(null)
   })
 
-  it('puts labels for nearby ski stations on different sides', () => {
+  it('stacks labels for a tight ski cluster so they do not cover each other', () => {
     const stations = [
-      { id: 'nwac:43', name: 'Mt. Hood Meadows - Base', lat: 45.331, lon: -121.665, elevationFt: 4500 },
-      { id: 'nwac:42', name: 'Mt. Hood Meadows - Blue', lat: 45.338, lon: -121.678, elevationFt: 6540 },
-      { id: 'nwac:41', name: 'Mt. Hood Meadows - Cascade Express', lat: 45.334, lon: -121.671, elevationFt: 5400 },
-      { id: 'nwac:44', name: 'Timberline Lodge', lat: 45.331, lon: -121.711, elevationFt: 5960 },
+      { id: 'nwac:28', name: 'Crystal Base', lat: 46.9305, lon: -121.4758, elevationFt: 4400 },
+      { id: 'nwac:29', name: 'Crystal Summit', lat: 46.9351, lon: -121.5004, elevationFt: 6800 },
+      { id: 'nwac:27', name: 'Crystal Green Valley', lat: 46.9394, lon: -121.4943, elevationFt: 5600 },
+      { id: 'nwac:54', name: 'Crystal Campbell Basin', lat: 46.9253, lon: -121.4973, elevationFt: 5200 },
     ]
-    const sides = stations.map((station) => labelPlacement(station.id, stations).direction)
-    expect(new Set(sides).size).toBe(4)
+    const offsets = stations.map((station) => labelPlacement(station.id, stations).offset[1])
+    expect(new Set(offsets).size).toBe(4)
+    const sorted = [...offsets].sort((a, b) => a - b)
+    for (let index = 1; index < sorted.length; index += 1) {
+      expect(sorted[index] - sorted[index - 1]).toBeGreaterThanOrEqual(24)
+    }
   })
 })

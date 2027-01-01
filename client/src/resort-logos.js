@@ -84,12 +84,8 @@ export const RESORT_LOGOS = {
   },
 }
 
-const DIRECTIONS = [
-  { direction: 'right', offset: [10, 0] },
-  { direction: 'left', offset: [-10, 0] },
-  { direction: 'top', offset: [0, -10] },
-  { direction: 'bottom', offset: [0, 10] },
-]
+const SOLO = { direction: 'right', offset: [10, 0] }
+const LABEL_GAP = 24
 
 export function resortLogoFor(stationId) {
   const area = trailMapFor(stationId)
@@ -112,26 +108,23 @@ function coord(station) {
   }
 }
 
-// Nearby ski stations, including stations at different resorts around
-// Mt. Hood, get labels on different sides of the pin. Pins that share a
-// coordinate are already nudged apart.
+function nearby(a, b) {
+  const left = coord(a)
+  const right = coord(b)
+  return Math.abs(left.lat - right.lat) < 0.05 && Math.abs(left.lon - right.lon) < 0.06
+}
+
+// A lone station keeps its label beside the pin. Stations packed closer
+// than a phone label, such as the Crystal or Meadows cluster, stack their
+// labels in a column so the values and logos stay readable. Pins stay put.
 export function labelPlacement(stationId, stations) {
-  const ordered = [...stations].sort((a, b) => {
-    const left = coord(a)
-    const right = coord(b)
-    return left.lat - right.lat || left.lon - right.lon || a.id.localeCompare(b.id)
-  })
-  const placed = []
-  for (const station of ordered) {
-    const here = coord(station)
-    const used = new Set()
-    for (const prev of placed) {
-      const there = coord(prev.station)
-      if (Math.abs(here.lat - there.lat) < 0.08 && Math.abs(here.lon - there.lon) < 0.1) used.add(prev.direction)
-    }
-    const choice = DIRECTIONS.find((item) => !used.has(item.direction)) || DIRECTIONS[placed.length % DIRECTIONS.length]
-    placed.push({ station, direction: choice.direction })
-    if (station.id === stationId) return choice
-  }
-  return DIRECTIONS[0]
+  const station = stations.find((item) => item.id === stationId)
+  if (!station) return SOLO
+  const cluster = stations
+    .filter((item) => nearby(station, item))
+    .sort((a, b) => (b.elevationFt || 0) - (a.elevationFt || 0) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
+  if (cluster.length < 2) return SOLO
+  const index = Math.max(0, cluster.findIndex((item) => item.id === stationId))
+  const shift = (index - (cluster.length - 1) / 2) * LABEL_GAP
+  return { direction: 'right', offset: [12, shift] }
 }
