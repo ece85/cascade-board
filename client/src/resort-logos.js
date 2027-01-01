@@ -105,15 +105,33 @@ export function stationMatchesSource(station, source) {
   return station.source === source
 }
 
-// Stations that share a ski area get labels on different sides of the pin
-// so a cluster such as Meadows or Stevens does not stack every value on
-// the right. Pins that share a coordinate are already nudged apart.
+function coord(station) {
+  return {
+    lat: station.displayLat ?? station.lat,
+    lon: station.displayLon ?? station.lon,
+  }
+}
+
+// Nearby ski stations, including stations at different resorts around
+// Mt. Hood, get labels on different sides of the pin. Pins that share a
+// coordinate are already nudged apart.
 export function labelPlacement(stationId, stations) {
-  const area = trailMapFor(stationId)
-  if (!area) return DIRECTIONS[0]
-  const peers = stations
-    .filter((station) => trailMapFor(station.id)?.id === area.id)
-    .sort((a, b) => (a.elevationFt || 0) - (b.elevationFt || 0) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
-  const index = Math.max(0, peers.findIndex((station) => station.id === stationId))
-  return DIRECTIONS[index % DIRECTIONS.length]
+  const ordered = [...stations].sort((a, b) => {
+    const left = coord(a)
+    const right = coord(b)
+    return left.lat - right.lat || left.lon - right.lon || a.id.localeCompare(b.id)
+  })
+  const placed = []
+  for (const station of ordered) {
+    const here = coord(station)
+    const used = new Set()
+    for (const prev of placed) {
+      const there = coord(prev.station)
+      if (Math.abs(here.lat - there.lat) < 0.08 && Math.abs(here.lon - there.lon) < 0.1) used.add(prev.direction)
+    }
+    const choice = DIRECTIONS.find((item) => !used.has(item.direction)) || DIRECTIONS[placed.length % DIRECTIONS.length]
+    placed.push({ station, direction: choice.direction })
+    if (station.id === stationId) return choice
+  }
+  return DIRECTIONS[0]
 }

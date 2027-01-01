@@ -37,13 +37,14 @@ describe('ski resort map logos', () => {
     expect(resortLogoFor('nwac:35')).toBe(null)
   })
 
-  it('puts labels for stations at the same resort on different sides', () => {
+  it('puts labels for nearby ski stations on different sides', () => {
     const stations = [
-      { id: 'nwac:43', name: 'Mt. Hood Meadows - Base', elevationFt: 4500 },
-      { id: 'nwac:42', name: 'Mt. Hood Meadows - Blue', elevationFt: 6540 },
-      { id: 'nwac:41', name: 'Mt. Hood Meadows - Cascade Express', elevationFt: 5400 },
+      { id: 'nwac:43', name: 'Mt. Hood Meadows - Base', lat: 45.331, lon: -121.665, elevationFt: 4500 },
+      { id: 'nwac:42', name: 'Mt. Hood Meadows - Blue', lat: 45.338, lon: -121.678, elevationFt: 6540 },
+      { id: 'nwac:41', name: 'Mt. Hood Meadows - Cascade Express', lat: 45.334, lon: -121.671, elevationFt: 5400 },
+      { id: 'nwac:44', name: 'Timberline Lodge', lat: 45.331, lon: -121.711, elevationFt: 5960 },
     ]
     const sides = stations.map((station) => labelPlacement(station.id, stations).direction)
-    expect(new Set(sides).size).toBe(3)
+    expect(new Set(sides).size).toBe(4)
   })
 })
