@@ -72,7 +72,7 @@ function ResortLayer({ stations, summary, forecastById, stat }) {
             [badge.lat, badge.lon],
             [badge.badgeLat, badge.badgeLon],
           ]}
-          pathOptions={{ color: '#f4f7fb', weight: 1.5, opacity: 0.9 }}
+          pathOptions={{ color: '#102028', weight: 2, opacity: 0.95 }}
         />,
       )
     }
