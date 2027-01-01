@@ -1,21 +1,92 @@
 import { useEffect, useMemo, useState } from 'react'
-import { CircleMarker, MapContainer, Popup, ScaleControl, TileLayer, Tooltip, useMap, ZoomControl } from 'react-leaflet'
+import L from 'leaflet'
+import { CircleMarker, MapContainer, Marker, Polyline, Popup, ScaleControl, TileLayer, Tooltip, useMap, ZoomControl } from 'react-leaflet'
 import { BASEMAPS, STATS, basemapById, colorFor, fmtNum, fmtStat, fmtWhen, readingFor, statCap, tileLayerProps, withDisplayCoords } from './format'
-import { labelPlacement, resortLogoFor } from './resort-logos'
+import { RESORT_LOGO_ZOOM, anchorStation, labelPlacement, resortLogoFor, spreadBadges } from './resort-logos'
+import { TRAIL_MAP_AREAS } from './trail-maps'
 
-function ResortMark({ logo }) {
-  if (logo.src) {
-    return <img className="pin-label-logo" src={logo.src} alt="" width="16" height="16" />
-  }
-  return (
-    <span className="pin-label-fallback" aria-hidden="true">
-      <svg viewBox="0 0 16 16" width="12" height="12" focusable="false">
-        <path d="M3 13 L8 3 L13 13" fill="none" stroke="currentColor" strokeWidth="1.4" />
-        <path d="M5 13 L11 13" fill="none" stroke="currentColor" strokeWidth="1.4" />
-      </svg>
-      {logo.initials}
-    </span>
-  )
+function escapeHtml(value) {
+  return String(value).replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char])
+}
+
+function badgeIcon(logo, label) {
+  const mark = logo.src
+    ? `<img src="${escapeHtml(logo.src)}" alt="">`
+    : `<span class="resort-badge-fallback"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M3 13 L8 3 L13 13" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M5 13 L11 13" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>${escapeHtml(logo.initials)}</span>`
+  const snow = label && label !== '—' ? `<span class="resort-badge-snow">${escapeHtml(label)}</span>` : ''
+  return L.divIcon({
+    className: 'resort-badge-icon',
+    html: `<div class="resort-badge" data-resort="${escapeHtml(logo.areaId)}">${mark}${snow}</div>`,
+    iconSize: [78, 40],
+    iconAnchor: [39, 20],
+  })
+}
+
+function ResortLayer({ stations, summary, forecastById, stat }) {
+  const map = useMap()
+  const [zoom, setZoom] = useState(map.getZoom())
+  useEffect(() => {
+    const update = () => setZoom(map.getZoom())
+    map.on('zoomend', update)
+    return () => map.off('zoomend', update)
+  }, [map])
+
+  const badges = useMemo(() => {
+    const groups = new Map()
+    for (const station of stations) {
+      const logo = resortLogoFor(station.id)
+      if (!logo) continue
+      const list = groups.get(logo.areaId) || []
+      list.push(station)
+      groups.set(logo.areaId, list)
+    }
+    const resorts = []
+    for (const area of TRAIL_MAP_AREAS) {
+      const members = groups.get(area.id)
+      if (!members?.length) continue
+      const anchor = anchorStation(area.id, members)
+      const logo = resortLogoFor(anchor.id)
+      const forecast = forecastById?.[anchor.id]
+      const reading = readingFor(stat, summary?.byId?.[anchor.id], forecast)
+      resorts.push({
+        id: area.id,
+        name: area.name,
+        lat: anchor.displayLat ?? anchor.lat,
+        lon: anchor.displayLon ?? anchor.lon,
+        logo,
+        label: fmtStat(reading.value, reading.estimated),
+      })
+    }
+    return spreadBadges(resorts, zoom)
+  }, [stations, summary, forecastById, stat, zoom])
+
+  if (zoom < RESORT_LOGO_ZOOM) return null
+
+  return badges.flatMap((badge) => {
+    const nodes = []
+    if (badge.shifted) {
+      nodes.push(
+        <Polyline
+          key={`${badge.id}-leader`}
+          positions={[
+            [badge.lat, badge.lon],
+            [badge.badgeLat, badge.badgeLon],
+          ]}
+          pathOptions={{ color: '#f4f7fb', weight: 1.5, opacity: 0.9 }}
+        />,
+      )
+    }
+    nodes.push(
+      <Marker
+        key={badge.id}
+        position={[badge.badgeLat, badge.badgeLon]}
+        icon={badgeIcon(badge.logo, badge.label)}
+        keyboard={false}
+        zIndexOffset={600}
+      />,
+    )
+    return nodes
+  })
 }
 
 function ResizeMap({ active }) {
@@ -86,14 +157,7 @@ function StationLayer({ stations, summary, forecastById, stat, selected, onToggl
             offset={skiMode ? labelPlacement(station.id, stations, zoom).offset : [8, 0]}
             className="pin-label"
           >
-            {skiMode ? (
-              <span className="pin-label-body">
-                {resortLogoFor(station.id) && <ResortMark logo={resortLogoFor(station.id)} />}
-                <span>{label}</span>
-              </span>
-            ) : (
-              label
-            )}
+            {label}
           </Tooltip>
         )}
         <Popup maxWidth={compact ? 260 : 300} autoPanPadding={[16, 24]}>
@@ -196,6 +260,7 @@ export default function MapView({ active, stations, summary, forecast, stat, bas
           compact={compact}
           skiMode={skiMode}
         />
+        {skiMode && <ResortLayer stations={placed} summary={summary} forecastById={forecastById} stat={stat} />}
       </MapContainer>
       <div className="overlay">
         <label className="field">
@@ -231,7 +296,7 @@ export default function MapView({ active, stations, summary, forecast, stat, bas
           {forecastStat
             ? `Inches of ${forecast?.modelLabel || 'forecast'} snow at the nearest grid cell. Gray means that forecast is not in yet.`
             : skiMode
-              ? 'Ski-area stations only. Each label shows the resort mark and the snowfall value. Gray pins have no reading. A tilde means new snow is estimated.'
+              ? 'Ski-area stations only. Each resort shows one logo, with that resort’s primary-station snowfall. Other stations keep a plain snowfall label when zoomed in. Gray pins have no reading. A tilde means new snow is estimated.'
               : 'Gray pins have no reading for this stat. A tilde means new snow is estimated. Labels appear as you zoom in.'}
         </p>
       </div>

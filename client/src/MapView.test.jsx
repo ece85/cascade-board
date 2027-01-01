@@ -20,6 +20,8 @@ vi.mock('react-leaflet', () => ({
       {children}
     </div>
   ),
+  Marker: ({ icon }) => <div data-testid="resort-badge" dangerouslySetInnerHTML={{ __html: icon?.options?.html || '' }} />,
+  Polyline: () => <div data-testid="resort-leader" />,
   Popup: ({ children }) => <div>{children}</div>,
   Tooltip: ({ children, className }) => <div className={className}>{children}</div>,
   ScaleControl: () => <div data-testid="scale" />,
@@ -106,19 +108,22 @@ describe('MapView basemap switching', () => {
     expect(menu.value).toBe('topo')
   })
 
-  it('adds a resort logo beside the snowfall label only in ski mode', () => {
+  it('shows one resort logo in ski mode and keeps station snowfall labels plain', () => {
+    const meadows = [
+      { id: 'nwac:43', name: 'Mt. Hood Meadows Base', lat: 45.333, lon: -121.666, source: 'nwac', elevationFt: 4500 },
+      { id: 'nwac:42', name: 'Mt. Hood Meadows - Blue', lat: 45.344, lon: -121.672, source: 'nwac', elevationFt: 6540 },
+    ]
     const { rerender } = renderMap('topo')
-    expect(document.querySelector('.pin-label-logo')).toBe(null)
-    expect(document.querySelector('.pin-label-fallback')).toBe(null)
+    expect(screen.queryByTestId('resort-badge')).toBe(null)
 
     rerender(
       <MapView
         active
-        stations={stations}
-        summary={{ byId: { 'nwac:1': { snow7d: 20, depth: 60 } } }}
+        stations={meadows}
+        summary={{ byId: { 'nwac:43': { snow7d: 20 }, 'nwac:42': { snow7d: 28 } } }}
         stat="snow7d"
         basemap="topo"
-        selected={new Set(['nwac:1'])}
+        selected={new Set()}
         onToggle={() => {}}
         onStat={() => {}}
         onBasemap={() => {}}
@@ -128,10 +133,14 @@ describe('MapView basemap switching', () => {
         skiMode
       />,
     )
-    const logo = document.querySelector('.pin-label-logo')
-    expect(logo).toBeTruthy()
-    expect(logo.getAttribute('src')).toBe('/resort-logos/alpental.png')
-    expect(logo.closest('.pin-label')?.textContent).toContain('20')
+    const badges = screen.getAllByTestId('resort-badge')
+    expect(badges).toHaveLength(1)
+    expect(badges[0].querySelector('img')?.getAttribute('src')).toBe('/resort-logos/meadows.png')
+    expect(badges[0].textContent).toContain('20')
+    expect(badges[0].textContent).not.toContain('28')
+    const labels = [...document.querySelectorAll('.pin-label')].map((node) => node.textContent)
+    expect(labels).toEqual(expect.arrayContaining(['20', '28']))
+    expect(document.querySelector('.pin-label img')).toBe(null)
   })
 
   it('uses the neutral initials mark when a resort icon could not be saved', () => {
@@ -152,8 +161,9 @@ describe('MapView basemap switching', () => {
         skiMode
       />,
     )
-    expect(document.querySelector('.pin-label-logo')).toBe(null)
-    expect(document.querySelector('.pin-label-fallback')?.textContent).toContain('CM')
-    expect(screen.getByText('12')).toBeTruthy()
+    const badge = screen.getByTestId('resort-badge')
+    expect(badge.querySelector('img')).toBe(null)
+    expect(badge.textContent).toContain('CM')
+    expect(badge.textContent).toContain('12')
   })
 })

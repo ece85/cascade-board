@@ -652,30 +652,45 @@ aside {
 .leaflet-tooltip-left.pin-label::before,
 .leaflet-tooltip-top.pin-label::before,
 .leaflet-tooltip-bottom.pin-label::before { display: none; }
-.pin-label-body { display: inline-flex; align-items: center; gap: 4px; }
-.pin-label-logo {
-  width: 16px;
-  height: 16px;
-  object-fit: contain;
-  border-radius: 3px;
-  background: #f4f7fb;
-  flex: 0 0 auto;
-}
-.pin-label-fallback {
+.app.is-compact .leaflet-tooltip.pin-label { font-size: 11px; padding: 1px 4px; }
+.resort-badge-icon { background: none; border: 0; }
+.resort-badge {
   display: inline-flex;
   align-items: center;
-  gap: 1px;
-  height: 16px;
-  padding: 0 3px;
-  border-radius: 3px;
+  gap: 4px;
+  height: 36px;
+  padding: 2px 6px 2px 2px;
+  border-radius: 8px;
+  background: rgba(16, 22, 28, 0.92);
+  color: #f4f7fb;
+  font-weight: 700;
+  font-size: 13px;
+  white-space: nowrap;
+  box-shadow: 0 0 0 1px rgba(244, 247, 251, 0.25);
+}
+.resort-badge img {
+  width: 32px;
+  height: 32px;
+  object-fit: contain;
+  border-radius: 4px;
+  background: #f4f7fb;
+}
+.resort-badge-fallback {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  width: 32px;
+  height: 32px;
+  border-radius: 4px;
   background: #d5dee8;
   color: #1c2833;
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 700;
-  letter-spacing: 0.02em;
 }
-.app.is-compact .leaflet-tooltip.pin-label { font-size: 11px; padding: 1px 4px; }
-.app.is-compact .pin-label-logo { width: 14px; height: 14px; }
+.app.is-compact .resort-badge { height: 32px; font-size: 12px; }
+.app.is-compact .resort-badge img,
+.app.is-compact .resort-badge-fallback { width: 28px; height: 28px; }
 .leaflet-control-attribution {
   background: rgba(16, 22, 28, 0.8) !important;
   color: #c5d2de !important;
