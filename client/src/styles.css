@@ -474,6 +474,20 @@ aside {
   padding: 4px 8px;
 }
 .plot-head-text { min-width: 0; display: grid; gap: 4px; }
+.plot-head-actions { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; flex: none; }
+.trail-map-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 32px;
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--accent);
+  font-size: 12px;
+  text-decoration: none;
+  white-space: nowrap;
+}
 .chevron { width: 16px; margin-top: 4px; color: var(--muted); }
 .plot-summary { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; color: var(--muted); font-size: 13px; }
 .ski-outlook { display: block; color: var(--text); font-size: 13px; line-height: 1.35; }
@@ -767,6 +781,7 @@ main, .view, .map-layout, .plot-column, .panel, .chart-card, .chart { min-width:
 .app.is-compact .panel h3 { font-size: 20px; }
 .app.is-compact .panel header { flex-wrap: wrap; }
 .app.is-compact .panel header button { min-height: 44px; }
+.app.is-compact .trail-map-link { min-height: 44px; }
 .app.is-compact .fold-bar button { min-height: 44px; flex: 1; }
 .app.is-compact .plot-fold-toggle { width: 100%; }
 .app.is-compact .chart .tick { font-size: 11px; }

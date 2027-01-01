@@ -141,6 +141,31 @@ describe('collapsible plot panels', () => {
     ])
   })
 
+  it('shows a trail map link on a ski-area station without expanding the panel', () => {
+    const blue = { ...HOOD, id: 'nwac:42', name: 'Mt. Hood Meadows - Blue' }
+    const crater = { ...SOUTH }
+    render(
+      <PlotsView
+        stations={[blue, crater]}
+        selected={[blue.id, crater.id]}
+        seriesById={{}}
+        avalanche={AVALANCHE}
+        open={[]}
+        metrics={[]}
+        range="7d"
+        onToggle={() => {}}
+        onMetrics={() => {}}
+      />,
+    )
+    const link = screen.getByRole('link', { name: 'Trail map for Mt. Hood Meadows' })
+    expect(link.getAttribute('href')).toBe('https://www.skihood.com/explore/trail-maps')
+    expect(link.getAttribute('target')).toBe('_blank')
+    expect(link.getAttribute('rel')).toMatch(/noopener/)
+    expect(screen.getByRole('button', { name: /Mt\. Hood Meadows - Blue/ }).getAttribute('aria-expanded')).toBe('false')
+    expect(screen.queryByRole('link', { name: /Trail map for Crater Lake/ })).toBeNull()
+    expect(screen.getAllByRole('link', { name: /Trail map/ })).toHaveLength(1)
+  })
+
   it('puts the lift section after radar on a mapped station and remembers its collapse', () => {
     const meadows = { ...HOOD, id: 'nwac:43', name: 'Mt. Hood Meadows Base' }
     render(

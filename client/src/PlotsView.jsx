@@ -8,6 +8,7 @@ import { DEFAULT_MOTION, motionFromForecast, reachForStation } from './radar'
 import { skiOutlook } from './outlook.js'
 import { applyForecastAccum } from './snow'
 import { PRECIP_SNOW_COLORS, PRECIP_SNOW_SCALE } from './snow-color.js'
+import { trailMapFor } from './trail-maps.js'
 
 export const PRECIP_SNOW_LINE = {
   key: 'precipSnowCumIn',
@@ -134,6 +135,7 @@ function StationPlot({
         )
       : []
   const snowChart = snowChartFor(row)
+  const trailMap = trailMapFor(id)
   const chartZoom = {
     domain,
     fullDomain,
@@ -178,9 +180,22 @@ function StationPlot({
             ) : null}
           </span>
         </button>
-        <button type="button" onClick={() => onRemove(id)}>
-          Remove
-        </button>
+        <div className="plot-head-actions">
+          {trailMap ? (
+            <a
+              className="trail-map-link"
+              href={trailMap.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label={`Trail map for ${trailMap.name}`}
+            >
+              Trail map
+            </a>
+          ) : null}
+          <button type="button" onClick={() => onRemove(id)}>
+            Remove
+          </button>
+        </div>
       </header>
       {open && (
         <div className="plot-body">
