@@ -1,5 +1,6 @@
 import { BASEMAPS, METRICS, RANGES, STATS, fmtNum, matchesQuery } from './format'
 import { FORECAST_MODELS } from './models'
+import { SOURCE_FILTERS } from './state'
 
 export default function ControlSheet({
   open,
@@ -51,9 +52,9 @@ export default function ControlSheet({
           ))}
         </div>
         <div className="segmented" role="group" aria-label="Source">
-          {['all', 'nwac', 'snotel'].map((item) => (
-            <button key={item} type="button" aria-pressed={source === item} onClick={() => onSource(item)}>
-              {item === 'all' ? 'All' : item === 'nwac' ? 'NWAC' : 'SNOTEL'}
+          {SOURCE_FILTERS.map((item) => (
+            <button key={item.id} type="button" aria-pressed={source === item.id} onClick={() => onSource(item.id)}>
+              {item.label}
             </button>
           ))}
         </div>

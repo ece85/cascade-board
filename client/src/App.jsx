@@ -8,7 +8,8 @@ import PlotsView from './PlotsView'
 import StationTable from './Table'
 import { hoursFor, matchesQuery } from './format'
 import { compactNow } from './layout'
-import { loadState, persistState } from './state'
+import { stationMatchesSource } from './resort-logos'
+import { SOURCE_FILTERS, loadState, persistState } from './state'
 
 export default function App() {
   const [state, setState] = useState(loadState)
@@ -189,8 +190,7 @@ export default function App() {
 
   const stations = useMemo(() => {
     const all = [...nwac, ...snotel]
-    if (state.source === 'all') return all
-    return all.filter((station) => station.source === state.source)
+    return all.filter((station) => stationMatchesSource(station, state.source))
   }, [nwac, snotel, state.source])
 
   const visibleStations = useMemo(
@@ -313,9 +313,9 @@ export default function App() {
           </button>
         </div>
         <div className="segmented desktop-only" role="group" aria-label="Source">
-          {['all', 'nwac', 'snotel'].map((source) => (
-            <button key={source} type="button" aria-pressed={state.source === source} onClick={() => patch({ source })}>
-              {source === 'all' ? 'All' : source === 'nwac' ? 'NWAC' : 'SNOTEL'}
+          {SOURCE_FILTERS.map((source) => (
+            <button key={source.id} type="button" aria-pressed={state.source === source.id} onClick={() => patch({ source: source.id })}>
+              {source.label}
             </button>
           ))}
         </div>
@@ -374,6 +374,7 @@ export default function App() {
             search={search}
             onSearch={setSearch}
             flyTarget={flyTarget}
+            skiMode={state.source === 'ski'}
           />
           {tableOpen && (
             <StationTable

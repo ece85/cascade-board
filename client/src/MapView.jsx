@@ -1,6 +1,22 @@
 import { useEffect, useMemo, useState } from 'react'
 import { CircleMarker, MapContainer, Popup, ScaleControl, TileLayer, Tooltip, useMap, ZoomControl } from 'react-leaflet'
 import { BASEMAPS, STATS, basemapById, colorFor, fmtNum, fmtStat, fmtWhen, readingFor, statCap, tileLayerProps, withDisplayCoords } from './format'
+import { labelPlacement, resortLogoFor } from './resort-logos'
+
+function ResortMark({ logo }) {
+  if (logo.src) {
+    return <img className="pin-label-logo" src={logo.src} alt="" width="16" height="16" />
+  }
+  return (
+    <span className="pin-label-fallback" aria-hidden="true">
+      <svg viewBox="0 0 16 16" width="12" height="12" focusable="false">
+        <path d="M3 13 L8 3 L13 13" fill="none" stroke="currentColor" strokeWidth="1.4" />
+        <path d="M5 13 L11 13" fill="none" stroke="currentColor" strokeWidth="1.4" />
+      </svg>
+      {logo.initials}
+    </span>
+  )
+}
 
 function ResizeMap({ active }) {
   const map = useMap()
@@ -21,7 +37,7 @@ function FlyTo({ target }) {
   return null
 }
 
-function StationLayer({ stations, summary, forecastById, stat, selected, onToggle, zoomLabels, compact }) {
+function StationLayer({ stations, summary, forecastById, stat, selected, onToggle, zoomLabels, compact, skiMode }) {
   const map = useMap()
   const [zoom, setZoom] = useState(map.getZoom())
   const [bounds, setBounds] = useState(map.getBounds())
@@ -63,9 +79,21 @@ function StationLayer({ stations, summary, forecastById, stat, selected, onToggl
             {reading.value != null ? ' in' : ''}
           </div>
         </Tooltip>
-        {zoomLabels && zoom >= 9 && label !== '—' && (
-          <Tooltip permanent direction="right" offset={[8, 0]} className="pin-label">
-            {label}
+        {(skiMode || zoomLabels) && zoom >= (skiMode ? 8 : 9) && label !== '—' && (
+          <Tooltip
+            permanent
+            direction={skiMode ? labelPlacement(station.id, stations).direction : 'right'}
+            offset={skiMode ? labelPlacement(station.id, stations).offset : [8, 0]}
+            className="pin-label"
+          >
+            {skiMode ? (
+              <span className="pin-label-body">
+                {resortLogoFor(station.id) && <ResortMark logo={resortLogoFor(station.id)} />}
+                <span>{label}</span>
+              </span>
+            ) : (
+              label
+            )}
           </Tooltip>
         )}
         <Popup maxWidth={compact ? 260 : 300} autoPanPadding={[16, 24]}>
@@ -137,7 +165,7 @@ function StationLayer({ stations, summary, forecastById, stat, selected, onToggl
   })
 }
 
-export default function MapView({ active, stations, summary, forecast, stat, basemap, selected, onToggle, onStat, onBasemap, search, onSearch, flyTarget, compact = false }) {
+export default function MapView({ active, stations, summary, forecast, stat, basemap, selected, onToggle, onStat, onBasemap, search, onSearch, flyTarget, compact = false, skiMode = false }) {
   const placed = useMemo(() => withDisplayCoords(stations), [stations])
   const forecastById = useMemo(() => {
     const map = {}
@@ -166,6 +194,7 @@ export default function MapView({ active, stations, summary, forecast, stat, bas
           onToggle={onToggle}
           zoomLabels={!compact}
           compact={compact}
+          skiMode={skiMode}
         />
       </MapContainer>
       <div className="overlay">
@@ -201,7 +230,9 @@ export default function MapView({ active, stations, summary, forecast, stat, bas
         <p className="overlay-note">
           {forecastStat
             ? `Inches of ${forecast?.modelLabel || 'forecast'} snow at the nearest grid cell. Gray means that forecast is not in yet.`
-            : 'Gray pins have no reading for this stat. A tilde means new snow is estimated. Labels appear as you zoom in.'}
+            : skiMode
+              ? 'Ski-area stations only. Each label shows the resort mark and the snowfall value. Gray pins have no reading. A tilde means new snow is estimated.'
+              : 'Gray pins have no reading for this stat. A tilde means new snow is estimated. Labels appear as you zoom in.'}
         </p>
       </div>
       <div className="legend-chip">

@@ -21,11 +21,11 @@ vi.mock('react-leaflet', () => ({
     </div>
   ),
   Popup: ({ children }) => <div>{children}</div>,
-  Tooltip: ({ children }) => <div>{children}</div>,
+  Tooltip: ({ children, className }) => <div className={className}>{children}</div>,
   ScaleControl: () => <div data-testid="scale" />,
   ZoomControl: () => <div data-testid="zoom" />,
   useMap: () => ({
-    getZoom: () => 8,
+    getZoom: () => 9,
     getBounds: () => ({ pad: () => ({ contains: () => true }) }),
     on() {},
     off() {},
@@ -104,5 +104,56 @@ describe('MapView basemap switching', () => {
     fireEvent.change(menu, { target: { value: 'satellite' } })
     expect(onBasemap).toHaveBeenCalledWith('satellite')
     expect(menu.value).toBe('topo')
+  })
+
+  it('adds a resort logo beside the snowfall label only in ski mode', () => {
+    const { rerender } = renderMap('topo')
+    expect(document.querySelector('.pin-label-logo')).toBe(null)
+    expect(document.querySelector('.pin-label-fallback')).toBe(null)
+
+    rerender(
+      <MapView
+        active
+        stations={stations}
+        summary={{ byId: { 'nwac:1': { snow7d: 20, depth: 60 } } }}
+        stat="snow7d"
+        basemap="topo"
+        selected={new Set(['nwac:1'])}
+        onToggle={() => {}}
+        onStat={() => {}}
+        onBasemap={() => {}}
+        search=""
+        onSearch={() => {}}
+        flyTarget={null}
+        skiMode
+      />,
+    )
+    const logo = document.querySelector('.pin-label-logo')
+    expect(logo).toBeTruthy()
+    expect(logo.getAttribute('src')).toBe('/resort-logos/alpental.png')
+    expect(logo.closest('.pin-label')?.textContent).toContain('20')
+  })
+
+  it('uses the neutral initials mark when a resort icon could not be saved', () => {
+    render(
+      <MapView
+        active
+        stations={[{ id: 'nwac:28', name: 'Crystal Mountain Base', lat: 46.93, lon: -121.47, source: 'nwac', elevationFt: 4400 }]}
+        summary={{ byId: { 'nwac:28': { snow7d: 12 } } }}
+        stat="snow7d"
+        basemap="topo"
+        selected={new Set()}
+        onToggle={() => {}}
+        onStat={() => {}}
+        onBasemap={() => {}}
+        search=""
+        onSearch={() => {}}
+        flyTarget={null}
+        skiMode
+      />,
+    )
+    expect(document.querySelector('.pin-label-logo')).toBe(null)
+    expect(document.querySelector('.pin-label-fallback')?.textContent).toContain('CM')
+    expect(screen.getByText('12')).toBeTruthy()
   })
 })

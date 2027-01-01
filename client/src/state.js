@@ -18,7 +18,14 @@ export const DEFAULT_STATE = {
 }
 
 const VIEWS = new Set(['map', 'plots'])
-const SOURCES = new Set(['all', 'nwac', 'snotel'])
+const SOURCES = new Set(['all', 'nwac', 'snotel', 'ski'])
+
+export const SOURCE_FILTERS = [
+  { id: 'all', label: 'All' },
+  { id: 'nwac', label: 'NWAC' },
+  { id: 'snotel', label: 'SNOTEL' },
+  { id: 'ski', label: 'Ski resorts' },
+]
 const RANGES = new Set(['24h', '3d', '7d', '10d', '14d'])
 const STATS = new Set(STAT_LIST.map((item) => item.id))
 const BASEMAPS = new Set(['topo', 'usgs', 'streets', 'satellite'])

@@ -648,7 +648,34 @@ aside {
   padding: 1px 5px;
   border-radius: 6px;
 }
-.leaflet-tooltip-right.pin-label::before { display: none; }
+.leaflet-tooltip-right.pin-label::before,
+.leaflet-tooltip-left.pin-label::before,
+.leaflet-tooltip-top.pin-label::before,
+.leaflet-tooltip-bottom.pin-label::before { display: none; }
+.pin-label-body { display: inline-flex; align-items: center; gap: 4px; }
+.pin-label-logo {
+  width: 16px;
+  height: 16px;
+  object-fit: contain;
+  border-radius: 3px;
+  background: #f4f7fb;
+  flex: 0 0 auto;
+}
+.pin-label-fallback {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  height: 16px;
+  padding: 0 3px;
+  border-radius: 3px;
+  background: #d5dee8;
+  color: #1c2833;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.app.is-compact .leaflet-tooltip.pin-label { font-size: 11px; padding: 1px 4px; }
+.app.is-compact .pin-label-logo { width: 14px; height: 14px; }
 .leaflet-control-attribution {
   background: rgba(16, 22, 28, 0.8) !important;
   color: #c5d2de !important;

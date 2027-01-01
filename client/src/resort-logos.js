@@ -1,0 +1,119 @@
+import { trailMapFor } from './trail-maps'
+
+// Local copies of each resort's own icon, downloaded once on Jan 1, 2027
+// and served from /resort-logos. Crystal Mountain's site returned a bot
+// check instead of an icon, so that area uses a neutral ski mark and the
+// initials CM. Alpental is operated as part of The Summit at Snoqualmie,
+// and that site publishes one icon, so Alpental uses the same file.
+
+export const RESORT_LOGOS = {
+  meadows: {
+    src: '/resort-logos/meadows.png',
+    initials: 'MH',
+    source: 'https://www.skihood.com/apple-touch-icon.png',
+  },
+  crystal: {
+    src: null,
+    initials: 'CM',
+    source: 'fallback: crystalmountainresort.com returned a bot-check page, no icon file',
+  },
+  baker: {
+    src: '/resort-logos/baker.png',
+    initials: 'MB',
+    source: 'https://www.mtbaker.us/wp-content/uploads/2026/08/cropped-Web-Icon-scaled-1-180x180.png',
+  },
+  snoqualmie: {
+    src: '/resort-logos/snoqualmie.png',
+    initials: 'SS',
+    source: 'https://cdn.sanity.io/images/8ts88bij/summit/ec50f576f39699cf9028793880b464b3449e03e6-1024x1024.svg (apple-touch icon on summitatsnoqualmie.com)',
+  },
+  alpental: {
+    src: '/resort-logos/alpental.png',
+    initials: 'AL',
+    source: 'same Summit at Snoqualmie apple-touch icon; the site publishes no separate Alpental icon',
+  },
+  stevens: {
+    src: '/resort-logos/stevens.png',
+    initials: 'SP',
+    source: 'https://www.stevenspass.com/favicon.ico (48px frame)',
+  },
+  timberline: {
+    src: '/resort-logos/timberline.png',
+    initials: 'TL',
+    source: 'https://timberlinelodge.com/favicons/favicon.svg',
+  },
+  skibowl: {
+    src: '/resort-logos/skibowl.png',
+    initials: 'SB',
+    source: 'https://skibowl.com/wp-content/uploads/2023/09/cropped-Mt-Hood-Skibowl-Logo-Square-1-180x180.png',
+  },
+  whitepass: {
+    src: '/resort-logos/whitepass.png',
+    initials: 'WP',
+    source: 'https://whitepass-cdn.nyc3.cdn.digitaloceanspaces.com/icons/apple-touch-icon-144x144.png',
+  },
+  mission: {
+    src: '/resort-logos/mission.png',
+    initials: 'MR',
+    source: 'https://www.missionridge.com/wp-content/uploads/2023/09/MR_new_favicon-500x500.png',
+  },
+  bachelor: {
+    src: '/resort-logos/bachelor.png',
+    initials: 'BA',
+    source: 'https://www.mtbachelor.com/icons/icon-192x192.png',
+  },
+  hurricane: {
+    src: '/resort-logos/hurricane.png',
+    initials: 'HR',
+    source: 'https://www.hurricaneridge.com/wp-content/uploads/2018/09/cropped-HR_Logo-60-Black-web-180x180.jpg',
+  },
+  spokane: {
+    src: '/resort-logos/spokane.png',
+    initials: 'MS',
+    source: 'https://irp.cdn-website.com/d9eb3da0/dms3rep/multi/57x57mtspokane.png',
+  },
+  hoodoo: {
+    src: '/resort-logos/hoodoo.png',
+    initials: 'HO',
+    source: 'https://hoodoo.com/wp-content/uploads/2022/10/cropped-Hoodoo-H-Favicon-Blue-180x180.png',
+  },
+  willamette: {
+    src: '/resort-logos/willamette.png',
+    initials: 'WI',
+    source: 'https://www.willamettepass.ski/wp-content/uploads/sites/13/fbrfg/apple-touch-icon.png',
+  },
+}
+
+const DIRECTIONS = [
+  { direction: 'right', offset: [10, 0] },
+  { direction: 'left', offset: [-10, 0] },
+  { direction: 'top', offset: [0, -10] },
+  { direction: 'bottom', offset: [0, 10] },
+]
+
+export function resortLogoFor(stationId) {
+  const area = trailMapFor(stationId)
+  if (!area) return null
+  const logo = RESORT_LOGOS[area.id]
+  if (!logo) return null
+  return { ...logo, areaId: area.id, name: area.name }
+}
+
+export function stationMatchesSource(station, source) {
+  if (source === 'all') return true
+  if (source === 'ski') return Boolean(trailMapFor(station.id))
+  return station.source === source
+}
+
+// Stations that share a ski area get labels on different sides of the pin
+// so a cluster such as Meadows or Stevens does not stack every value on
+// the right. Pins that share a coordinate are already nudged apart.
+export function labelPlacement(stationId, stations) {
+  const area = trailMapFor(stationId)
+  if (!area) return DIRECTIONS[0]
+  const peers = stations
+    .filter((station) => trailMapFor(station.id)?.id === area.id)
+    .sort((a, b) => (a.elevationFt || 0) - (b.elevationFt || 0) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
+  const index = Math.max(0, peers.findIndex((station) => station.id === stationId))
+  return DIRECTIONS[index % DIRECTIONS.length]
+}

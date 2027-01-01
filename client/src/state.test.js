@@ -45,6 +45,16 @@ describe('basemap and view state', () => {
     })
   })
 
+  it('restores the ski resorts source from the URL and from localStorage', () => {
+    setSearch('?src=ski')
+    expect(loadState().source).toBe('ski')
+    setSearch('')
+    localStorage.setItem('cascade-board-v1', JSON.stringify({ ...DEFAULT_STATE, source: 'ski' }))
+    expect(loadState().source).toBe('ski')
+    persistState({ ...DEFAULT_STATE, source: 'ski' })
+    expect(new URL(window.location.href).searchParams.get('src')).toBe('ski')
+  })
+
   it('restores a saved basemap from localStorage when the URL has no state', () => {
     localStorage.setItem(
       'cascade-board-v1',
