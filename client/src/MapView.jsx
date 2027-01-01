@@ -82,8 +82,8 @@ function StationLayer({ stations, summary, forecastById, stat, selected, onToggl
         {(skiMode || zoomLabels) && zoom >= (skiMode ? 8 : 9) && label !== '—' && (
           <Tooltip
             permanent
-            direction={skiMode ? labelPlacement(station.id, stations).direction : 'right'}
-            offset={skiMode ? labelPlacement(station.id, stations).offset : [8, 0]}
+            direction={skiMode ? labelPlacement(station.id, stations, zoom).direction : 'right'}
+            offset={skiMode ? labelPlacement(station.id, stations, zoom).offset : [8, 0]}
             className="pin-label"
           >
             {skiMode ? (

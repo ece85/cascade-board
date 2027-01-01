@@ -85,7 +85,7 @@ export const RESORT_LOGOS = {
 }
 
 const SOLO = { direction: 'right', offset: [10, 0] }
-const LABEL_GAP = 24
+const LABEL_GAP = 26
 
 export function resortLogoFor(stationId) {
   const area = trailMapFor(stationId)
@@ -114,17 +114,51 @@ function nearby(a, b) {
   return Math.abs(left.lat - right.lat) < 0.05 && Math.abs(left.lon - right.lon) < 0.06
 }
 
+function project(lat, lon, zoom) {
+  const scale = 256 * 2 ** zoom
+  const x = ((lon + 180) / 360) * scale
+  const sin = Math.sin((lat * Math.PI) / 180)
+  const y = (0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI)) * scale
+  return { x, y }
+}
+
+function clusterOf(station, stations) {
+  const group = [station]
+  const seen = new Set([station.id])
+  for (let index = 0; index < group.length; index += 1) {
+    for (const other of stations) {
+      if (!seen.has(other.id) && nearby(group[index], other)) {
+        seen.add(other.id)
+        group.push(other)
+      }
+    }
+  }
+  return group
+}
+
 // A lone station keeps its label beside the pin. Stations packed closer
 // than a phone label, such as the Crystal or Meadows cluster, stack their
-// labels in a column so the values and logos stay readable. Pins stay put.
-export function labelPlacement(stationId, stations) {
+// labels in one column beside the group. The offset cancels each pin's
+// own position so the column stays aligned. Pins stay put.
+export function labelPlacement(stationId, stations, zoom = 10) {
   const station = stations.find((item) => item.id === stationId)
   if (!station) return SOLO
-  const cluster = stations
-    .filter((item) => nearby(station, item))
-    .sort((a, b) => (b.elevationFt || 0) - (a.elevationFt || 0) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
+  const cluster = clusterOf(station, stations).sort(
+    (a, b) => coord(b).lat - coord(a).lat || a.id.localeCompare(b.id),
+  )
   if (cluster.length < 2) return SOLO
   const index = Math.max(0, cluster.findIndex((item) => item.id === stationId))
-  const shift = (index - (cluster.length - 1) / 2) * LABEL_GAP
-  return { direction: 'right', offset: [12, shift] }
+  const points = cluster.map((item) => {
+    const here = coord(item)
+    return project(here.lat, here.lon, zoom)
+  })
+  const here = coord(station)
+  const pin = project(here.lat, here.lon, zoom)
+  const anchorX = Math.max(...points.map((point) => point.x))
+  const anchorY = points.reduce((sum, point) => sum + point.y, 0) / points.length
+  const slot = (index - (cluster.length - 1) / 2) * LABEL_GAP
+  return {
+    direction: 'right',
+    offset: [12 + (anchorX - pin.x), slot + (anchorY - pin.y)],
+  }
 }

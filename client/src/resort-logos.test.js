@@ -44,11 +44,18 @@ describe('ski resort map logos', () => {
       { id: 'nwac:27', name: 'Crystal Green Valley', lat: 46.9394, lon: -121.4943, elevationFt: 5600 },
       { id: 'nwac:54', name: 'Crystal Campbell Basin', lat: 46.9253, lon: -121.4973, elevationFt: 5200 },
     ]
-    const offsets = stations.map((station) => labelPlacement(station.id, stations).offset[1])
-    expect(new Set(offsets).size).toBe(4)
-    const sorted = [...offsets].sort((a, b) => a - b)
-    for (let index = 1; index < sorted.length; index += 1) {
-      expect(sorted[index] - sorted[index - 1]).toBeGreaterThanOrEqual(24)
+    const zoom = 10
+    const scale = 256 * 2 ** zoom
+    const pinY = (lat) => {
+      const sin = Math.sin((lat * Math.PI) / 180)
+      return (0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI)) * scale
+    }
+    const tops = stations
+      .map((station) => pinY(station.lat) + labelPlacement(station.id, stations, zoom).offset[1])
+      .sort((a, b) => a - b)
+    expect(new Set(tops.map((value) => Math.round(value))).size).toBe(4)
+    for (let index = 1; index < tops.length; index += 1) {
+      expect(tops[index] - tops[index - 1]).toBeGreaterThanOrEqual(24)
     }
   })
 })
